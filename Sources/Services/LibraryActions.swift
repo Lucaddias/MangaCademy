@@ -1,0 +1,50 @@
+import Foundation
+import SwiftData
+
+/// Ações sobre obras da biblioteca usadas em mais de uma tela.
+@MainActor
+enum LibraryActions {
+    static func removeFromLibrary(_ manga: Manga, context: ModelContext) {
+        manga.isFavorite = false
+        manga.favoriteAt = nil
+        if DownloadSettings.shared.deleteOnRemoveFromLibrary {
+            DownloadManager.shared.cancel(mangaId: manga.id)
+            DownloadStore.shared.deleteManga(mangaId: manga.id)
+            NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+        }
+    }
+
+    /// Categorias de uma obra recém-adicionada, segundo o ajuste "categoria padrão".
+    /// Devolve true quando é preciso perguntar ao usuário.
+    static func applyDefaultCategory(to manga: Manga, categories: [MangaCategory]) -> Bool {
+        let setting = LibrarySettings.shared.defaultCategory
+        if setting == "ask" { return !categories.isEmpty }
+        if !setting.isEmpty, categories.contains(where: { $0.id == setting }) { manga.categoryIds = [setting] }
+        return false
+    }
+
+    /// Adiciona direto do catálogo (toque longo). Os capítulos vêm na atualização seguinte.
+    static func add(_ work: UnifiedWork, context: ModelContext, categories: [MangaCategory]) {
+        guard let ref = work.refs.first else { return }
+        let manga: Manga
+        let id = ref.id
+        var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        if let existing = try? context.fetch(descriptor).first {
+            manga = existing
+            existing.isFavorite = true
+            existing.favoriteAt = Date()
+        } else {
+            manga = Manga(sourceId: ref.sourceId, remoteUrl: ref.remoteUrl, title: work.title, genres: work.genres, coverUrl: work.coverUrl, isFavorite: true)
+            context.insert(manga)
+        }
+        manga.sourcesJSON = work.refsJSON
+        // "Perguntar" não cabe num toque longo: fica sem categoria.
+        _ = applyDefaultCategory(to: manga, categories: categories)
+        try? context.save()
+        let mangaId = manga.id
+        Task { @MainActor in
+            await LibraryUpdater.shared.update(categoryId: nil, context: context, mangaIds: [mangaId])
+        }
+    }
+}

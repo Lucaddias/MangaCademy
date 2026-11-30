@@ -1,205 +1,6 @@
 import SwiftUI
 import SwiftData
 
-/// Estado da tela de detalhe: carrega a obra pelo `WorkLoader` e cuida da escolha do idioma,
-/// das scans escondidas e da fonte preferida.
-@MainActor
-@Observable
-final class WorkDetailModel {
-    private(set) var work: UnifiedWork
-    private(set) var detail: SourceMangaDetail?
-    /// Capítulos de todas as fontes, antes de esconder scans e tirar repetidos.
-    private(set) var rawChapters: [SourceChapterItem] = []
-    private(set) var chaptersByLanguage: [String: [SourceChapterItem]] = [:]
-    private(set) var languages: [String] = []
-    private(set) var pendingSources = 0
-    private(set) var failures: [String] = []
-    private(set) var loadedSourceCount = 0
-    private(set) var hasLoaded = false
-    /// Alguma fonte marcou a obra como conteúdo adulto.
-    private(set) var isAdult = false
-    var selectedLanguage: String?
-
-    /// Scans e fontes escondidas (`ScanlatorFilter`) e fonte preferida nos capítulos repetidos.
-    var excluded: Set<String> = [] { didSet { regroup() } }
-    var preferredSourceId: String? { didSet { regroup() } }
-    var blockedRefs: [WorkSourceRef] = []
-
-    private var userPickedLanguage = false
-    private var filter: LanguageFilter = .all
-    private var savedLanguage: String?
-    private var localChapters: [SourceChapterItem] = []
-    private var remoteChapters: [SourceChapterItem] = []
-
-    var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
-    var canPersistSelectedLanguage: Bool {
-        userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
-    }
-
-    init(work: UnifiedWork) {
-        self.work = work
-        self.isAdult = work.isAdult
-    }
-
-    var isLoading: Bool { pendingSources > 0 }
-
-    var chapters: [SourceChapterItem] {
-        guard let selectedLanguage else { return [] }
-        return chaptersByLanguage[selectedLanguage] ?? []
-    }
-
-    var displayTitle: String { work.title }
-    var coverUrl: String? { work.coverUrl ?? detail?.coverUrl }
-    var coverReferer: String? {
-        work.coverSourceId.flatMap { SourceManager.shared.getSource(id: $0)?.imageReferer }
-    }
-
-    /// Scans de todos os capítulos (de todos os idiomas), em ordem alfabética.
-    var allScanlators: [String] {
-        Array(Set(rawChapters.flatMap(ScanlatorFilter.scanlators(of:)))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-
-    var chapterSourceIds: [String] {
-        var seen: [String] = []
-        for chapter in rawChapters where !seen.contains(chapter.sourceId) { seen.append(chapter.sourceId) }
-        return seen
-    }
-
-    func pickLanguage(_ language: String) {
-        userPickedLanguage = true
-        selectedLanguage = language
-    }
-
-    func seedLocalSnapshot(
-        records: [Chapter],
-        mangaId: String,
-        filter: LanguageFilter,
-        savedLanguage: String?
-    ) {
-        self.filter = filter
-        if let savedLanguage, !userPickedLanguage {
-            self.savedLanguage = savedLanguage
-            self.selectedLanguage = savedLanguage
-        }
-        var snapshot: [SourceChapterItem] = []
-        for record in records where record.mangaId == mangaId && record.dateFetch != nil {
-            let raw = ChapterStore.item(from: record)
-            guard let ref = matchingRef(for: raw) else { continue }
-            let sourceLang = SourceManager.shared.getSource(id: ref.sourceId)?.language
-                ?? (ref.languages.count == 1 ? ref.languages[0] : "all")
-            if let normalized = WorkLoadState.normalize([raw], ref: ref, sourceLanguage: sourceLang).first {
-                snapshot.append(normalized)
-            }
-        }
-        localChapters = snapshot
-        regroup()
-    }
-
-    func load(filter: LanguageFilter, savedLanguage: String?) async {
-        guard !hasLoaded else { return }
-        hasLoaded = true
-        self.filter = filter
-        if let savedLanguage {
-            self.savedLanguage = savedLanguage
-            if !userPickedLanguage { selectedLanguage = savedLanguage }
-        }
-        regroup()
-
-        let loader = WorkLoader(work: work, filter: filter)
-        loader.onUpdate = { [weak self] loader in self?.apply(loader) }
-        await loader.load()
-    }
-
-    func reload() async {
-        hasLoaded = false
-        failures = []
-        remoteChapters = []
-        loadedSourceCount = 0
-        regroup()
-        await load(filter: filter, savedLanguage: userPickedLanguage ? selectedLanguage : savedLanguage)
-    }
-
-    /// Anexa uma fonte achada à mão e recarrega.
-    func attach(_ ref: WorkSourceRef) async {
-        work.merge(ref: ref, altTitles: [])
-        await reload()
-    }
-
-    /// Separa uma fonte unificada por engano.
-    func detach(refId: String) async {
-        guard work.refs.count > 1 else { return }
-        work.refs.removeAll { $0.id == refId }
-        await reload()
-    }
-
-    /// Usa a capa desta fonte.
-    func useCover(of ref: WorkSourceRef) {
-        guard let cover = ref.coverUrl else { return }
-        work.coverUrl = cover
-        work.coverSourceId = ref.sourceId
-    }
-
-    private func apply(_ loader: WorkLoader) {
-        apply(state: loader.state, pendingSources: loader.pendingSources)
-    }
-
-    func apply(state: WorkLoadState, pendingSources: Int) {
-        self.pendingSources = pendingSources
-        self.loadedSourceCount = state.loadedSourceCount
-        work = state.work
-        failures = state.failures
-        blockedRefs = state.blockedRefs
-        remoteChapters = state.chapters
-        regroup()
-
-        if let merged = state.mergedDetail(filter: filter) {
-            detail = merged
-            isAdult = state.isAdult
-        }
-    }
-
-    private func matchingRef(for item: SourceChapterItem) -> WorkSourceRef? {
-        work.refs.first { ref in
-            ref.sourceId == item.sourceId && (item.mangaRemoteUrl.isEmpty || ref.remoteUrl == item.mangaRemoteUrl)
-        }
-    }
-
-    private func isAttached(_ item: SourceChapterItem) -> Bool {
-        matchingRef(for: item) != nil
-    }
-
-    private var effectiveRawChapters: [SourceChapterItem] {
-        let validLocal = localChapters.filter(isAttached)
-        if remoteChapters.isEmpty {
-            if loadedSourceCount > 0 && pendingSources == 0 && failures.isEmpty {
-                return []
-            }
-            return validLocal
-        }
-        if pendingSources > 0 {
-            let loadedSources = Set(remoteChapters.map(\.sourceId))
-            let pendingLocal = validLocal.filter { !loadedSources.contains($0.sourceId) }
-            return remoteChapters + pendingLocal
-        }
-        return remoteChapters
-    }
-
-    private func regroup() {
-        rawChapters = effectiveRawChapters
-        let visible = rawChapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
-        chaptersByLanguage = SourceAggregator.shared.chaptersByLanguage(visible, preferredSourceId: preferredSourceId)
-        languages = SourceAggregator.shared.sortedLanguages(chaptersByLanguage, filter: filter)
-        let preferred = userPickedLanguage ? selectedLanguage : savedLanguage
-        if let preferred, chaptersByLanguage[preferred] != nil {
-            selectedLanguage = preferred
-        } else if let preferred, pendingSources > 0 {
-            selectedLanguage = preferred
-        } else {
-            selectedLanguage = languages.first
-        }
-    }
-}
-
 public struct MangaDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
@@ -210,7 +11,7 @@ public struct MangaDetailView: View {
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
-    @State private var model: WorkDetailModel
+    @State private var model: WorkDetailViewModel
     @State private var readingChapter: SourceChapterItem?
     @State private var showAllSynopsis = false
     /// Lista de capítulos de obras fora da biblioteca (das da biblioteca, vem do banco).
@@ -238,7 +39,7 @@ public struct MangaDetailView: View {
     private let mangaId: String
 
     public init(work: UnifiedWork) {
-        _model = State(initialValue: WorkDetailModel(work: work))
+        _model = State(initialValue: WorkDetailViewModel(work: work))
         mangaId = work.id
         let refIds = work.refs.map(\.id)
         _libraryMatches = Query(filter: #Predicate<Manga> { refIds.contains($0.id) })
@@ -330,7 +131,7 @@ public struct MangaDetailView: View {
         .toolbar { toolbar }
         .refreshable {
             await model.reload()
-            syncLibrary()
+            model.syncLibrary(localManga, context: modelContext)
         }
         .fullScreenCover(item: $readingChapter) { chapter in
             let list = model.chapters
@@ -357,13 +158,13 @@ public struct MangaDetailView: View {
             ScanlatorFilterSheet(
                 scanlators: model.allScanlators,
                 sourceIds: model.chapterSourceIds,
-                excluded: Binding(get: { model.excluded }, set: { setExcluded($0) }),
-                preferredSourceId: Binding(get: { model.preferredSourceId }, set: { setPreferredSource($0) }),
+                excluded: Binding(get: { model.excluded }, set: { model.setExcluded($0, manga: localManga, context: modelContext) }),
+                preferredSourceId: Binding(get: { model.preferredSourceId }, set: { model.setPreferredSource($0, manga: localManga, context: modelContext) }),
                 canSave: localManga != nil
             )
         }
         .sheet(isPresented: $showSources) {
-            ManageSourcesSheet(model: model, onChange: { syncLibrary(force: true) }, onCoverChange: { ref in useCover(of: ref) })
+            ManageSourcesSheet(model: model, onChange: { model.syncLibrary(localManga, force: true, context: modelContext) }, onCoverChange: { ref in model.setCover(of: ref, manga: localManga, context: modelContext) })
         }
         .sheet(isPresented: $showNotes) {
             if let localManga { NotesEditorSheet(manga: localManga) }
@@ -408,7 +209,7 @@ public struct MangaDetailView: View {
             titleVisibility: .visible
         ) {
             if let duplicate {
-                Button("Unificar com “\(duplicate.title)”") { unify(into: duplicate) }
+                Button("Unificar com “\(duplicate.title)”") { model.unify(into: duplicate, context: modelContext) }
             }
             Button("Adicionar mesmo assim") { addToLibrary() }
             Button("Cancelar", role: .cancel) {}
@@ -427,7 +228,7 @@ public struct MangaDetailView: View {
                 savedLanguage: localManga?.preferredLanguage
             )
             await model.load(filter: filter, savedLanguage: localManga?.preferredLanguage)
-            syncLibrary()
+            model.syncLibrary(localManga, context: modelContext)
         }
         .onChange(of: chapterStates.count) { _, _ in
             if !model.hasRemoteChapters {
@@ -982,34 +783,12 @@ public struct MangaDetailView: View {
         }
     }
 
-    /// Baixa, cancela, tenta de novo ou apaga, conforme o estado.
-    private func toggleDownload(_ ch: SourceChapterItem) {
-        let manager = DownloadManager.shared
-        switch manager.state(of: ch, mangaId: progressId) {
-        case .none:
-            manager.enqueue([ch], mangaId: progressId, mangaTitle: model.displayTitle)
-        case .failed:
-            manager.delete([ch], mangaId: progressId)
-            manager.enqueue([ch], mangaId: progressId, mangaTitle: model.displayTitle)
-        case .queued, .downloading, .downloaded:
-            manager.delete([ch], mangaId: progressId)
-        }
+    private func toggleDownload(_ chapter: SourceChapterItem) {
+        model.toggleDownload(chapter, mangaId: progressId)
     }
 
-    private enum DownloadChoice { case next(Int), unread, all, bookmarked }
-
-    private func download(_ choice: DownloadChoice) {
-        let progress = progress
-        // A lista vai do mais novo para o mais antigo; "próximos" segue a ordem de leitura.
-        let oldestFirst = Array(model.chapters.reversed())
-        let chapters: [SourceChapterItem]
-        switch choice {
-        case .next(let count): chapters = Array(oldestFirst.filter { !progress.isRead($0) }.prefix(count))
-        case .unread: chapters = oldestFirst.filter { !progress.isRead($0) }
-        case .all: chapters = oldestFirst
-        case .bookmarked: chapters = oldestFirst.filter { progress.isBookmarked($0) }
-        }
-        DownloadManager.shared.enqueue(chapters, mangaId: progressId, mangaTitle: model.displayTitle)
+    private func download(_ choice: WorkDetailViewModel.DownloadChoice) {
+        model.download(choice, mangaId: progressId, progress: progress)
     }
 
     @ViewBuilder
@@ -1121,11 +900,7 @@ public struct MangaDetailView: View {
             confirmRemoval = true
             return
         }
-        // Já existe na biblioteca com outro id (outra fonte)? Oferece unificar.
-        let keys = model.work.titleKeys.union(TitleKey.keys(for: [model.displayTitle]))
-        if localManga == nil, let match = favorites.first(where: { manga in
-            !TitleKey.keys(for: [manga.title] + UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.title)).isDisjoint(with: keys)
-        }) {
+        if localManga == nil, let match = model.duplicate(in: favorites) {
             duplicate = match
             return
         }
@@ -1133,91 +908,8 @@ public struct MangaDetailView: View {
     }
 
     private func addToLibrary() {
-        let manga: Manga
-        if let existing = localManga {
-            manga = existing
-            existing.isFavorite = true
-            existing.favoriteAt = Date()
-            existing.sourcesJSON = model.work.refsJSON
-        } else {
-            let ref = model.work.refs[0]
-            let newManga = Manga(
-                sourceId: ref.sourceId,
-                remoteUrl: ref.remoteUrl,
-                title: model.displayTitle,
-                author: model.detail?.author,
-                artist: model.detail?.artist,
-                desc: model.detail?.description,
-                genres: model.detail?.genres ?? [],
-                status: model.detail?.status ?? 0,
-                coverUrl: model.coverUrl,
-                isFavorite: true
-            )
-            newManga.sourcesJSON = model.work.refsJSON
-            newManga.preferredLanguage = model.selectedLanguage
-            newManga.excludedScanlators = Array(model.excluded)
-            newManga.preferredSourceId = model.preferredSourceId
-            newManga.chapterFlags = localFlags.rawValue
-            modelContext.insert(newManga)
-            manga = newManga
-        }
-        let ask = LibraryActions.applyDefaultCategory(to: manga, categories: categories)
-        try? modelContext.save()
-        saveChapterList(of: manga)
-        if ask { categoryTargets = [manga] }
-    }
-
-    /// Junta as fontes desta obra à que já está na biblioteca.
-    private func unify(into existing: Manga) {
-        var refs = UnifiedWork.refs(fromJSON: existing.sourcesJSON)
-        for ref in model.work.refs where !refs.contains(where: { $0.id == ref.id }) { refs.append(ref) }
-        existing.sourcesJSON = (try? JSONEncoder().encode(refs)).flatMap { String(data: $0, encoding: .utf8) }
-        try? modelContext.save()
-    }
-
-    /// Atualiza a obra salva com as fontes/idiomas descobertos.
-    private func syncLibrary(force: Bool = false) {
-        guard let local = localManga else { return }
-        if let detail = model.detail {
-            local.desc = detail.description ?? local.desc
-            local.status = detail.status
-            if !detail.genres.isEmpty { local.genres = detail.genres }
-            if local.author == nil { local.author = detail.author }
-            if local.artist == nil { local.artist = detail.artist }
-        } else if !force {
-            return
-        }
-        if local.coverUrl == nil { local.coverUrl = model.coverUrl }
-        local.sourcesJSON = model.work.refsJSON
-        try? modelContext.save()
-        saveChapterList(of: local)
-    }
-
-    /// Obras da biblioteca guardam a lista de capítulos (base para não lidos e novidades).
-    private func saveChapterList(of manga: Manga) {
-        guard manga.isFavorite, !model.isLoading, model.hasRemoteChapters, !model.chaptersByLanguage.isEmpty else { return }
-        ChapterStore.sync(model.chaptersByLanguage, manga: manga, context: modelContext)
-    }
-
-    private func setExcluded(_ value: Set<String>) {
-        model.excluded = value
-        localManga?.excludedScanlators = value.sorted()
-        try? modelContext.save()
-    }
-
-    private func setPreferredSource(_ value: String?) {
-        model.preferredSourceId = value
-        localManga?.preferredSourceId = value
-        try? modelContext.save()
-    }
-
-    private func useCover(of ref: WorkSourceRef) {
-        model.useCover(of: ref)
-        if let localManga {
-            localManga.coverUrl = ref.coverUrl
-            CustomCoverStore.remove(localManga.customCoverPath)
-            localManga.customCoverPath = nil
-            try? modelContext.save()
+        if let manga = model.addToLibrary(existing: localManga, flags: localFlags, categories: categories, context: modelContext) {
+            categoryTargets = [manga]
         }
     }
 }

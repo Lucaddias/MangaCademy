@@ -1,86 +1,50 @@
 import SwiftUI
 import SwiftData
 
-/// Um capítulo carregado no leitor.
-struct ReaderSegment: Equatable {
-    let chapterIndex: Int
-    let pages: [SourcePageItem]
-}
-
-/// Item da lista do leitor: páginas de vários capítulos encadeados e as transições entre eles.
-enum ReaderItem: Identifiable, Hashable {
-    case page(chapterIndex: Int, page: SourcePageItem, count: Int)
-    /// Fim do capítulo `from`; `to` é o próximo na ordem de leitura (nil = não há).
-    case transition(from: Int, to: Int?)
-    /// Antes do primeiro capítulo carregado: leva ao anterior.
-    case previous(chapterIndex: Int, to: Int)
-
-    var id: String {
-        switch self {
-        case .page(let chapter, let page, _): return "\(chapter)-\(page.pageNumber)"
-        case .transition(let from, _): return "t\(from)"
-        case .previous(let chapter, _): return "p\(chapter)"
-        }
-    }
-
-    var chapterIndex: Int {
-        switch self {
-        case .page(let chapter, _, _): return chapter
-        case .transition(let from, _): return from
-        case .previous(let chapter, _): return chapter
-        }
-    }
-
-    var page: SourcePageItem? {
-        if case .page(_, let page, _) = self { return page }
-        return nil
-    }
-}
-
-/// O que fica numa tela do modo paginado: uma página, duas lado a lado ou uma transição.
-struct ReaderDisplayItem: Identifiable {
-    let items: [ReaderItem]
-    var id: String { items[0].id }
-}
-
 public struct ReaderView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+
+    let mangaId: String
+    let mangaTitle: String
+    let allChapters: [SourceChapterItem]
+    let initialChapterIndex: Int
+    let coverUrl: String?
+
+    public init(
+        mangaId: String,
+        mangaTitle: String,
+        chapters: [SourceChapterItem],
+        initialChapterIndex: Int,
+        coverUrl: String?
+    ) {
+        self.mangaId = mangaId
+        self.mangaTitle = mangaTitle
+        self.allChapters = chapters
+        self.initialChapterIndex = initialChapterIndex
+        self.coverUrl = coverUrl
+    }
+
+    public var body: some View {
+        ReaderContentView(
+            model: ReaderViewModel(
+                mangaId: mangaId,
+                mangaTitle: mangaTitle,
+                chapters: allChapters,
+                initialChapterIndex: initialChapterIndex,
+                coverUrl: coverUrl,
+                modelContext: modelContext
+            )
+        )
+    }
+}
+
+private struct ReaderContentView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
-    /// Id da obra unificada (biblioteca/progresso). Cada capítulo sabe sua fonte de origem.
-    let mangaId: String
-    let mangaTitle: String
-    /// Do mais novo para o mais antigo (como na lista do detalhe).
-    let allChapters: [SourceChapterItem]
-    let coverUrl: String?
-
-    @State private var settings = ReaderSettings.shared
-    @State private var startChapterIndex: Int
-    @State private var segments: [ReaderSegment] = []
-    /// Capítulos abertos nesta sessão (para "apagar depois de ler").
-    @State private var visitedChapters: Set<Int> = []
-    @State private var cacheOwner = UUID()
-    @State private var readerActive = false
-    @State private var sessionReadChapters: Set<Int> = []
-    /// Id do `ReaderDisplayItem` na tela.
-    @State private var position: String?
-    @State private var isLoading = true
-    @State private var errorMessage: String?
-    @State private var loadingNextIndex: Int?
-    @State private var nextLoadError: String?
+    @State var model: ReaderViewModel
     @State private var showControls = true
-    @State private var isLandscape = false
-    /// Capítulo mostrado por último (para marcar como lido ao passar para o seguinte).
-    @State private var lastChapterIndex: Int?
-    @State private var lastTick = Date()
-
-    /// Ajustes desta obra (só gravados se ela estiver no banco).
-    @State private var libraryManga: Manga?
-    @State private var modeOverride: ReadingMode?
-    @State private var orientationOverride: ReaderOrientation?
-
     // Webtoon
     @State private var webtoonScroller = ReaderScroller()
     @State private var zoom: CGFloat = 1
@@ -99,168 +63,23 @@ public struct ReaderView: View {
     @State private var showChapterDrawer = false
     @State private var showSettingsSheet = false
     @State private var showInfoSheet = false
-    @State private var prefetchTask: Task<Void, Never>?
-
-    public init(
-        mangaId: String,
-        mangaTitle: String,
-        chapters: [SourceChapterItem],
-        initialChapterIndex: Int,
-        coverUrl: String?
-    ) {
-        self.mangaId = mangaId
-        self.mangaTitle = mangaTitle
-        self.allChapters = chapters
-        self._startChapterIndex = State(initialValue: initialChapterIndex)
-        self.coverUrl = coverUrl
-    }
-
-    private var mode: ReadingMode { modeOverride ?? settings.defaultMode }
-    private var orientation: ReaderOrientation { orientationOverride ?? settings.defaultOrientation }
-    private var incognito: Bool { Preferences.incognito }
-
-    // MARK: - Itens
-
-    private var items: [ReaderItem] {
-        var result: [ReaderItem] = []
-        if let first = segments.first, let previous = previousChapterIndex(before: first.chapterIndex) {
-            result.append(.previous(chapterIndex: first.chapterIndex, to: previous))
-        }
-        let progress = settings.skipRead && !segments.isEmpty ? readProgress() : nil
-        for (offset, segment) in segments.enumerated() {
-            for page in segment.pages {
-                result.append(.page(chapterIndex: segment.chapterIndex, page: page, count: segment.pages.count))
-            }
-            let next = nextChapterIndex(after: segment.chapterIndex, progress: progress)
-            let isLast = offset == segments.count - 1
-            // Entre capítulos já carregados a leitura segue direto, salvo aviso de capítulos faltando.
-            if isLast || settings.alwaysShowTransition || missingChapters(from: segment.chapterIndex, to: next) > 0 {
-                result.append(.transition(from: segment.chapterIndex, to: next))
-            }
-        }
-        return result
-    }
-
-    private var useSpreads: Bool {
-        mode.isHorizontalPaged && isLandscape && settings.dualPageInLandscape
-    }
-
-    private var displayItems: [ReaderDisplayItem] {
-        let all = items
-        guard useSpreads else { return all.map { ReaderDisplayItem(items: [$0]) } }
-        var result: [ReaderDisplayItem] = []
-        var index = 0
-        while index < all.count {
-            let item = all[index]
-            if case .page(let chapter, let page, _) = item, page.pageNumber > 1, !isWide(page),
-               index + 1 < all.count, case .page(let nextChapter, let nextPage, _) = all[index + 1],
-               nextChapter == chapter, !isWide(nextPage) {
-                result.append(ReaderDisplayItem(items: [item, all[index + 1]]))
-                index += 2
-            } else {
-                result.append(ReaderDisplayItem(items: [item]))
-                index += 1
-            }
-        }
-        return result
-    }
-
-    private func isWide(_ page: SourcePageItem) -> Bool {
-        guard let w = page.width, let h = page.height else { return false }
-        return w > h
-    }
-
-    private var currentDisplay: ReaderDisplayItem? {
-        let displays = displayItems
-        return displays.first { $0.id == position } ?? displays.first { $0.items.contains { $0.id == position } }
-    }
-
-    /// Item que vale para o progresso (numa página dupla, a da direita na ordem de leitura).
-    private var currentItem: ReaderItem? { currentDisplay?.items.last }
-
-    private var currentChapterIndex: Int { currentItem?.chapterIndex ?? startChapterIndex }
-
-    private var currentChapter: SourceChapterItem? {
-        allChapters.indices.contains(currentChapterIndex) ? allChapters[currentChapterIndex] : nil
-    }
-
-    private var currentSegment: ReaderSegment? {
-        segments.first { $0.chapterIndex == currentChapterIndex }
-    }
-
-    /// Página atual, contando de 1 (na transição, a última do capítulo).
-    private var currentPage: Int {
-        switch currentItem {
-        case .page(_, let page, _): return page.pageNumber
-        case .transition: return currentSegment?.pages.count ?? 1
-        default: return 1
-        }
-    }
-
-    private func displayId(page: Int, chapterIndex: Int) -> String? {
-        let target = "\(chapterIndex)-\(page)"
-        return displayItems.first { $0.items.contains { $0.id == target } }?.id
-    }
-
-    // MARK: - Ordem dos capítulos
-
-    /// Próximo capítulo na ordem de leitura (a lista está do mais novo para o mais antigo),
-    /// pulando lidos e repetidos se o usuário pediu.
-    private func nextChapterIndex(after index: Int) -> Int? {
-        nextChapterIndex(after: index, progress: settings.skipRead ? readProgress() : nil)
-    }
-
-    private func nextChapterIndex(after index: Int, progress: ChapterProgress?) -> Int? {
-        guard allChapters.indices.contains(index) else { return nil }
-        let current = allChapters[index]
-        var candidate = index - 1
-        while candidate >= 0 {
-            let chapter = allChapters[candidate]
-            let duplicate = settings.skipDuplicates && chapter.chapterNumber >= 0 && chapter.chapterNumber == current.chapterNumber
-            let skipRead = progress?.isRead(chapter) == true
-            if !duplicate && !skipRead { return candidate }
-            candidate -= 1
-        }
-        return nil
-    }
-
-    private func previousChapterIndex(before index: Int) -> Int? {
-        guard allChapters.indices.contains(index) else { return nil }
-        var candidate = index + 1
-        while candidate < allChapters.count {
-            if !(settings.skipDuplicates && allChapters[candidate].chapterNumber == allChapters[index].chapterNumber) {
-                return candidate
-            }
-            candidate += 1
-        }
-        return nil
-    }
-
-    /// Capítulos que faltam na numeração entre dois capítulos (ex.: do 10 para o 14 faltam 3).
-    private func missingChapters(from: Int, to: Int?) -> Int {
-        guard let to, allChapters.indices.contains(from), allChapters.indices.contains(to) else { return 0 }
-        return ChapterGaps.missing(between: allChapters[from].chapterNumber, and: allChapters[to].chapterNumber)
-    }
-
-    private func readProgress() -> ChapterProgress {
-        ChapterProgress(records: ChapterStore.records(mangaId: mangaId, context: modelContext), mangaId: mangaId)
-    }
 
     // MARK: - Corpo
 
-    public var body: some View {
+    var body: some View {
+        @Bindable var model = model
         GeometryReader { proxy in
             ZStack {
-                settings.background.color(colorScheme).ignoresSafeArea()
+                model.settings.background.color(colorScheme).ignoresSafeArea()
 
-                if isLoading {
+                if model.isLoading {
                     VStack(spacing: 16) {
                         ProgressView()
-                        Text(currentChapter?.name ?? "Carregando capítulo...")
+                        Text(model.currentChapter?.name ?? "Carregando capítulo...")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                } else if let error = errorMessage {
+                } else if let error = model.errorMessage {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.largeTitle)
@@ -270,26 +89,26 @@ public struct ReaderView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                         Button("Tentar novamente") {
-                            Task { await openChapter(startChapterIndex) }
+                            Task { await openChapter(model.startChapterIndex) }
                         }
                         .buttonStyle(.borderedProminent)
                         Button("Fechar") { dismiss() }
                     }
                 } else {
                     content(size: proxy.size)
-                        .modifier(ReaderColorFilters(settings: settings))
+                        .modifier(ReaderColorFilters(settings: model.settings))
                 }
 
                 if showTapZones {
-                    TapZoneOverlay(cells: settings.tapZones.cells(inversion: settings.tapInversion, mirrored: mode.isRightToLeft))
+                    TapZoneOverlay(cells: model.settings.tapZones.cells(inversion: model.settings.tapInversion, mirrored: model.mode.isRightToLeft))
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
 
-                if !showControls && settings.showPageNumber && !isLoading && errorMessage == nil, let segment = currentSegment {
+                if !showControls && model.settings.showPageNumber && !model.isLoading && model.errorMessage == nil, let segment = model.currentSegment {
                     VStack {
                         Spacer()
-                        Text("\(currentPage) / \(segment.pages.count)")
+                        Text("\(model.currentPage) / \(segment.pages.count)")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)
@@ -300,7 +119,7 @@ public struct ReaderView: View {
                     .allowsHitTesting(false)
                 }
 
-                if showControls && !isLoading && errorMessage == nil {
+                if showControls && !model.isLoading && model.errorMessage == nil {
                     controls
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
@@ -315,8 +134,8 @@ public struct ReaderView: View {
                     .transition(.opacity)
                 }
             }
-            .onAppear { isLandscape = proxy.size.width > proxy.size.height }
-            .onChange(of: proxy.size) { _, size in isLandscape = size.width > size.height }
+            .onAppear { model.isLandscape = proxy.size.width > proxy.size.height }
+            .onChange(of: proxy.size) { _, size in model.isLandscape = size.width > size.height }
         }
         .statusBar(hidden: !showControls)
         .navigationBarHidden(true)
@@ -324,47 +143,36 @@ public struct ReaderView: View {
             handleVolumeButton(button)
         }
         .task {
-            readerActive = true
-            loadMangaSettings()
+            model.beginSession()
             applyScreenSettings()
-            await openChapter(startChapterIndex)
-            if !settings.tapZonesExplained && settings.tapZones != .disabled {
-                settings.tapZonesExplained = true
+            await openChapter(model.startChapterIndex)
+            if !model.settings.tapZonesExplained && model.settings.tapZones != .disabled {
+                model.settings.tapZonesExplained = true
                 flashTapZones()
             }
         }
-        .onChange(of: position) { _, _ in
-            positionChanged()
+        .onChange(of: model.position) { _, _ in
+            model.positionChanged()
         }
         // Salva a página um instante depois de parar nela (e não a cada página que passa).
-        .task(id: position) {
+        .task(id: model.position) {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            saveProgress()
+            model.saveProgress()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { lastTick = Date() } else { saveProgress() }
+            if phase == .active { model.resumeReadingTime() } else { model.saveProgress() }
         }
-        .onChange(of: mode) { _, _ in resetZoom() }
-        .onChange(of: orientation) { _, _ in applyScreenSettings() }
-        .onChange(of: settings.keepScreenOn) { _, _ in applyScreenSettings() }
-        .onChange(of: settings.tapZones) { _, _ in flashTapZones() }
-        .onChange(of: settings.tapInversion) { _, _ in flashTapZones() }
-        .onChange(of: currentChapterIndex, initial: true) { _, index in
-            visitedChapters.insert(index)
-            AutoDownloader.downloadAhead(from: index, in: allChapters, mangaId: mangaId, mangaTitle: mangaTitle, context: modelContext)
+        .onChange(of: model.mode) { _, _ in resetZoom() }
+        .onChange(of: model.orientation) { _, _ in applyScreenSettings() }
+        .onChange(of: model.settings.keepScreenOn) { _, _ in applyScreenSettings() }
+        .onChange(of: model.settings.tapZones) { _, _ in flashTapZones() }
+        .onChange(of: model.settings.tapInversion) { _, _ in flashTapZones() }
+        .onChange(of: model.currentChapterIndex, initial: true) { _, index in
+            model.visitChapter(index)
         }
         .onDisappear {
-            readerActive = false
-            prefetchTask?.cancel()
-            prefetchTask = nil
-            saveProgress()
-            updateCacheRetention(closing: true)
-            AutoDownloader.deleteRead(
-                visitedChapters.filter(allChapters.indices.contains).map { allChapters[$0] },
-                mangaId: mangaId,
-                context: modelContext
-            )
+            model.endSession()
             UIApplication.shared.isIdleTimerDisabled = false
             AppDelegate.lockOrientation(.all)
         }
@@ -382,8 +190,8 @@ public struct ReaderView: View {
         }
         .sheet(isPresented: $showChapterDrawer) {
             ChapterDrawerSheet(
-                chapters: allChapters,
-                currentIndex: currentChapterIndex,
+                chapters: model.allChapters,
+                currentIndex: model.currentChapterIndex,
                 onSelectChapter: { index in
                     showChapterDrawer = false
                     hideControls()
@@ -394,19 +202,19 @@ public struct ReaderView: View {
         }
         .sheet(isPresented: $showSettingsSheet) {
             ReaderSettingsSheet(
-                settings: settings,
-                modeOverride: Binding(get: { modeOverride }, set: { setModeOverride($0) }),
-                orientationOverride: Binding(get: { orientationOverride }, set: { setOrientationOverride($0) }),
-                canSavePerManga: libraryManga != nil,
+                settings: model.settings,
+                modeOverride: Binding(get: { model.modeOverride }, set: { model.setModeOverride($0) }),
+                orientationOverride: Binding(get: { model.orientationOverride }, set: { model.setOrientationOverride($0) }),
+                canSavePerManga: model.libraryManga != nil,
                 onClose: { showSettingsSheet = false }
             )
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showInfoSheet) {
             ChapterInfoSheet(
-                mangaTitle: mangaTitle,
-                chapter: currentChapter,
-                totalPages: currentSegment?.pages.count ?? 0,
+                mangaTitle: model.mangaTitle,
+                chapter: model.currentChapter,
+                totalPages: model.currentSegment?.pages.count ?? 0,
                 onClose: { showInfoSheet = false }
             )
             .presentationDetents([.fraction(0.4)])
@@ -417,7 +225,7 @@ public struct ReaderView: View {
 
     @ViewBuilder
     private func content(size: CGSize) -> some View {
-        if mode.isWebtoon {
+        if model.mode.isWebtoon {
             webtoon(size: size)
         } else {
             paged
@@ -425,17 +233,18 @@ public struct ReaderView: View {
     }
 
     private func webtoon(size: CGSize) -> some View {
-        ScrollView {
-            LazyVStack(spacing: mode == .webtoonGaps ? 12 : 0) {
-                ForEach(items) { item in
+        @Bindable var model = model
+        return ScrollView {
+            LazyVStack(spacing: model.mode == .webtoonGaps ? 12 : 0) {
+                ForEach(model.items) { item in
                     webtoonItem(item)
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, size.width * settings.webtoonSidePadding / 100)
+            .padding(.horizontal, size.width * model.settings.webtoonSidePadding / 100)
             .background(ScrollViewProbe(scroller: webtoonScroller))
         }
-        .scrollPosition(id: $position)
+        .scrollPosition(id: $model.position)
         .scaleEffect(zoom)
         .offset(x: panX)
         .contentShape(Rectangle())
@@ -470,11 +279,11 @@ public struct ReaderView: View {
     private func webtoonItem(_ item: ReaderItem) -> some View {
         switch item {
         case .page(_, let page, _):
-            WebtoonPageView(page: page, cropBorders: settings.cropBorders, actions: pageActions)
+            WebtoonPageView(page: page, cropBorders: model.settings.cropBorders, actions: pageActions)
         case .transition(let from, let to):
             transitionView(from: from, to: to)
                 .frame(height: 320)
-                .onAppear { reachedEnd(of: from) }
+                .onAppear { model.reachedEnd(of: from) }
         case .previous(let chapter, let to):
             previousView(chapter: chapter, to: to)
                 .frame(height: 220)
@@ -483,14 +292,15 @@ public struct ReaderView: View {
 
     @ViewBuilder
     private var paged: some View {
-        let displays = displayItems
+        @Bindable var model = model
+        let displays = model.displayItems
         let stack = ForEach(displays) { display in
             pagedItem(display)
                 .environment(\.layoutDirection, .leftToRight)
                 .containerRelativeFrame([.horizontal, .vertical])
         }
         Group {
-            if mode == .pagedVertical {
+            if model.mode == .pagedVertical {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 0) { stack }
                         .scrollTargetLayout()
@@ -503,8 +313,8 @@ public struct ReaderView: View {
             }
         }
         .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $position)
-        .environment(\.layoutDirection, mode.isRightToLeft ? .rightToLeft : .leftToRight)
+        .scrollPosition(id: $model.position)
+        .environment(\.layoutDirection, model.mode.isRightToLeft ? .rightToLeft : .leftToRight)
         .ignoresSafeArea()
     }
 
@@ -512,23 +322,23 @@ public struct ReaderView: View {
     private func pagedItem(_ display: ReaderDisplayItem) -> some View {
         if display.items.count == 2 {
             let pages = display.items.compactMap(\.page)
-            SpreadPageView(pages: mode.isRightToLeft ? pages.reversed() : pages, cropBorders: settings.cropBorders, onTap: handleTap)
+            SpreadPageView(pages: model.mode.isRightToLeft ? pages.reversed() : pages, cropBorders: model.settings.cropBorders, onTap: handleTap)
         } else {
             switch display.items[0] {
             case .page(_, let page, _):
                 PagedPageView(
                     page: page,
-                    scale: settings.pageScale,
-                    zoomStart: settings.zoomStart,
-                    cropBorders: settings.cropBorders,
-                    rotateWide: settings.rotateWidePages,
-                    rightToLeft: mode.isRightToLeft,
+                    scale: model.settings.pageScale,
+                    zoomStart: model.settings.zoomStart,
+                    cropBorders: model.settings.cropBorders,
+                    rotateWide: model.settings.rotateWidePages,
+                    rightToLeft: model.mode.isRightToLeft,
                     onTap: handleTap,
                     actions: pageActions
                 )
             case .transition(let from, let to):
                 tappable(transitionView(from: from, to: to))
-                    .onAppear { reachedEnd(of: from) }
+                    .onAppear { model.reachedEnd(of: from) }
             case .previous(let chapter, let to):
                 tappable(previousView(chapter: chapter, to: to))
             }
@@ -548,21 +358,21 @@ public struct ReaderView: View {
 
     private func transitionView(from: Int, to: Int?) -> some View {
         ChapterTransitionView(
-            finished: allChapters[from].name,
-            next: to.map { allChapters[$0].name },
-            missing: missingChapters(from: from, to: to),
-            isLoading: loadingNextIndex != nil && loadingNextIndex == to,
-            error: segments.last?.chapterIndex == from ? nextLoadError : nil,
-            onRetry: { appendNextChapter(force: true) },
+            finished: model.allChapters[from].name,
+            next: to.map { model.allChapters[$0].name },
+            missing: model.missingChapters(from: from, to: to),
+            isLoading: model.loadingNextIndex != nil && model.loadingNextIndex == to,
+            error: model.segments.last?.chapterIndex == from ? model.nextLoadError : nil,
+            onRetry: { model.appendNextChapter(force: true) },
             onClose: { dismiss() }
         )
     }
 
     private func previousView(chapter: Int, to: Int) -> some View {
         VStack(spacing: 10) {
-            Text("Início de \(allChapters[chapter].name)")
+            Text("Início de \(model.allChapters[chapter].name)")
                 .font(.subheadline.bold())
-            Text("Anterior: \(allChapters[to].name)")
+            Text("Anterior: \(model.allChapters[to].name)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Button("Abrir capítulo anterior") {
@@ -570,13 +380,13 @@ public struct ReaderView: View {
             }
             .buttonStyle(.bordered)
         }
-        .foregroundStyle(settings.background == .white ? Color.black : Color.white)
+        .foregroundStyle(model.settings.background == .white ? Color.black : Color.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var pageActions: ReaderPageActions {
         ReaderPageActions(
-            setAsCover: libraryManga == nil ? nil : { image in setCover(image) },
+            setAsCover: model.libraryManga == nil ? nil : { image in setCover(image) },
             onSaved: { message in showToast(message) }
         )
     }
@@ -598,11 +408,11 @@ public struct ReaderView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(mangaTitle)
+                    Text(model.mangaTitle)
                         .font(.subheadline.bold())
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(currentChapter?.name ?? "")
+                    Text(model.currentChapter?.name ?? "")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                         .lineLimit(1)
@@ -610,20 +420,20 @@ public struct ReaderView: View {
 
                 Spacer()
 
-                if incognito {
+                if model.incognito {
                     Image(systemName: "eyeglasses")
                         .foregroundStyle(.white)
                         .accessibilityLabel("Modo anônimo")
                 }
 
                 Menu {
-                    Picker("Modo de leitura", selection: Binding(get: { mode }, set: { setModeOverride($0) })) {
+                    Picker("Modo de leitura", selection: Binding(get: { model.mode }, set: { model.setModeOverride($0) })) {
                         ForEach(ReadingMode.allCases) { option in
                             Text(option.title).tag(option)
                         }
                     }
                 } label: {
-                    Text(mode.shortTitle)
+                    Text(model.mode.shortTitle)
                         .font(.caption2.bold())
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -631,7 +441,7 @@ public struct ReaderView: View {
                         .background(.ultraThinMaterial.opacity(0.8))
                         .clipShape(Capsule())
                 }
-                .accessibilityLabel("Modo de leitura: \(mode.title)")
+                .accessibilityLabel("Modo de leitura: \(model.mode.title)")
             }
             .padding(.horizontal)
             .padding(.top, 8)
@@ -640,22 +450,22 @@ public struct ReaderView: View {
 
             Spacer()
 
-            if let segment = currentSegment, segment.pages.count > 1 {
+            if let segment = model.currentSegment, segment.pages.count > 1 {
                 pageSlider(segment)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 8)
             }
 
             ReaderFloatingBar(
-                hasPrevious: previousChapterIndex(before: currentChapterIndex) != nil,
-                hasNext: nextChapterIndex(after: currentChapterIndex) != nil,
+                hasPrevious: model.previousChapterIndex(before: model.currentChapterIndex) != nil,
+                hasNext: model.nextChapterIndex(after: model.currentChapterIndex) != nil,
                 onPrevious: {
-                    guard let index = previousChapterIndex(before: currentChapterIndex) else { return }
+                    guard let index = model.previousChapterIndex(before: model.currentChapterIndex) else { return }
                     hideControls()
                     Task { await openChapter(index) }
                 },
                 onNext: {
-                    guard let index = nextChapterIndex(after: currentChapterIndex) else { return }
+                    guard let index = model.nextChapterIndex(after: model.currentChapterIndex) else { return }
                     hideControls()
                     Task { await openChapter(index) }
                 },
@@ -664,8 +474,8 @@ public struct ReaderView: View {
                 onOpenComments: { showInfoSheet = true },
                 onReportOrReload: { Task { await reloadCurrentChapter() } },
                 onScrollToTop: {
-                    if let id = displayId(page: 1, chapterIndex: currentChapterIndex) {
-                        withAnimation(.easeInOut(duration: 0.4)) { position = id }
+                    if let id = model.displayId(page: 1, chapterIndex: model.currentChapterIndex) {
+                        withAnimation(.easeInOut(duration: 0.4)) { model.position = id }
                     }
                     hideControls()
                 }
@@ -678,15 +488,15 @@ public struct ReaderView: View {
     private func pageSlider(_ segment: ReaderSegment) -> some View {
         let count = segment.pages.count
         let binding = Binding<Double>(
-            get: { Double(min(max(currentPage, 1), count)) },
+            get: { Double(min(max(model.currentPage, 1), count)) },
             set: { value in
-                if let id = displayId(page: Int(value.rounded()), chapterIndex: segment.chapterIndex), id != position {
-                    position = id
+                if let id = model.displayId(page: Int(value.rounded()), chapterIndex: segment.chapterIndex), id != model.position {
+                    model.position = id
                 }
             }
         )
         return HStack(spacing: 10) {
-            Text("\(currentPage)")
+            Text("\(model.currentPage)")
                 .frame(minWidth: 24)
             Slider(value: binding, in: 1...Double(count), step: 1)
                 .tint(.white)
@@ -698,7 +508,7 @@ public struct ReaderView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Color(red: 0.13, green: 0.13, blue: 0.14).opacity(0.95), in: Capsule())
-        .environment(\.layoutDirection, mode.isRightToLeft ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, model.mode.isRightToLeft ? .rightToLeft : .leftToRight)
     }
 
     private var isAnySheetPresented: Bool {
@@ -714,7 +524,7 @@ public struct ReaderView: View {
     }
 
     private func flashTapZones() {
-        guard settings.tapZones != .disabled else { return }
+        guard model.settings.tapZones != .disabled else { return }
         withAnimation(.easeInOut(duration: 0.2)) { showTapZones = true }
         Task {
             try? await Task.sleep(for: .seconds(2.5))
@@ -729,7 +539,7 @@ public struct ReaderView: View {
             hideControls()
             return
         }
-        switch settings.tapZones.action(at: point, inversion: settings.tapInversion, mirrored: mode.isRightToLeft) {
+        switch model.settings.tapZones.action(at: point, inversion: model.settings.tapInversion, mirrored: model.mode.isRightToLeft) {
         case .menu:
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showControls = true }
         case .next:
@@ -740,7 +550,7 @@ public struct ReaderView: View {
     }
 
     private func handleVolumeButton(_ button: VolumeButton) {
-        guard !isLoading, errorMessage == nil, !segments.isEmpty else { return }
+        guard !model.isLoading, model.errorMessage == nil, !model.segments.isEmpty else { return }
         // Por padrão o botão de baixo avança, como rolar a página para baixo.
         let forward = (button == .down) != invertVolumeButtons
         guard showControls else {
@@ -753,29 +563,29 @@ public struct ReaderView: View {
     }
 
     private func turnPage(forward: Bool) {
-        if mode.isWebtoon {
+        if model.mode.isWebtoon {
             guard let moved = webtoonScroller.scroll(byScreens: forward ? 0.85 : -0.85) else { return }
             if !moved { reachedEdge(forward: forward) }
             return
         }
-        let displays = displayItems
-        guard let index = displays.firstIndex(where: { $0.id == currentDisplay?.id }) else { return }
+        let displays = model.displayItems
+        guard let index = displays.firstIndex(where: { $0.id == model.currentDisplay?.id }) else { return }
         let target = index + (forward ? 1 : -1)
         guard displays.indices.contains(target) else {
             reachedEdge(forward: forward)
             return
         }
-        withAnimation(.easeInOut(duration: 0.25)) { position = displays[target].id }
+        withAnimation(.easeInOut(duration: 0.25)) { model.position = displays[target].id }
     }
 
     private func reachedEdge(forward: Bool) {
         let hint: ReaderEdgeHint
         if !forward {
             hint = .chapterStart
-        } else if loadingNextIndex != nil {
+        } else if model.loadingNextIndex != nil {
             hint = .loadingNext
-        } else if let last = segments.last, nextChapterIndex(after: last.chapterIndex) != nil {
-            appendNextChapter(force: true)
+        } else if let last = model.segments.last, model.nextChapterIndex(after: last.chapterIndex) != nil {
+            model.appendNextChapter(force: true)
             hint = .loadingNext
         } else {
             hint = .lastChapter
@@ -796,263 +606,28 @@ public struct ReaderView: View {
         panStart = panX
     }
 
-    // MARK: - Carregamento
-
     private func openChapter(_ index: Int, atLastPage: Bool = false) async {
-        // Ao trocar de capítulo, guarda onde o anterior parou.
-        saveProgress()
-        prefetchTask?.cancel()
-        prefetchTask = nil
-        guard allChapters.indices.contains(index) else {
-            errorMessage = "Capítulo indisponível"
-            isLoading = false
-            return
+        if model.allChapters.indices.contains(index) {
+            edgeHint = nil
+            resetZoom()
         }
-        startChapterIndex = index
-        protectCache(current: index)
-        isLoading = true
-        errorMessage = nil
-        edgeHint = nil
-        nextLoadError = nil
-        loadingNextIndex = nil
-        segments = []
-        resetZoom()
-        do {
-            let segment = try await loadSegment(index)
-            guard readerActive, !Task.isCancelled else {
-                discardUnprotectedCache(index)
-                return
-            }
-            // Retoma onde parou; capítulo já lido recomeça do início.
-            let saved = ChapterStore.record(for: allChapters[index], mangaId: mangaId, context: modelContext)
-            let resume = atLastPage ? segment.pages.count
-                : saved.map { $0.isRead ? 1 : min(max($0.lastPageRead, 1), segment.pages.count) } ?? 1
-            segments = [segment]
-            lastChapterIndex = index
-            position = displayId(page: resume, chapterIndex: index)
-            isLoading = false
-            lastTick = Date()
-            saveProgress()
-            markReadIfFinished()
-            prefetchAhead()
-        } catch {
-            errorMessage = "Falha ao carregar páginas: \(error.localizedDescription)"
-            isLoading = false
-        }
-    }
-
-    private func loadSegment(_ index: Int) async throws -> ReaderSegment {
-        let pages = try await ChapterPageProvider.pages(for: allChapters[index], mangaId: mangaId)
-        return ReaderSegment(chapterIndex: index, pages: pages)
-    }
-
-    /// Carrega o próximo capítulo no fim da lista, para a leitura continuar sem parar.
-    private func appendNextChapter(force: Bool = false) {
-        guard let last = segments.last, loadingNextIndex == nil,
-              let next = nextChapterIndex(after: last.chapterIndex) else { return }
-        if !force && nextLoadError != nil { return }
-        loadingNextIndex = next
-        nextLoadError = nil
-        Task {
-            do {
-                let segment = try await loadSegment(next)
-                if readerActive && segments.last?.chapterIndex == last.chapterIndex {
-                    segments.append(segment)
-                } else {
-                    discardUnprotectedCache(next)
-                }
-            } catch {
-                nextLoadError = error.localizedDescription
-            }
-            loadingNextIndex = nil
-        }
+        await model.openChapter(index, atLastPage: atLastPage)
     }
 
     private func reloadCurrentChapter() async {
-        // Só a pasta deste capítulo: capas e outros capítulos continuam no cache.
-        if allChapters.indices.contains(currentChapterIndex) {
-            let key = ChapterPageCache.key(for: allChapters[currentChapterIndex])
-            await Task.detached { ChapterPageCache.shared.remove(chapter: key) }.value
-        }
-        await openChapter(currentChapterIndex)
+        await model.clearCurrentChapterCache()
+        await openChapter(model.currentChapterIndex)
         hideControls()
     }
 
-    private func positionChanged() {
-        let chapter = currentChapterIndex
-        let moved = lastChapterIndex != chapter
-        // Passou para o capítulo seguinte na rolagem contínua: o anterior foi terminado.
-        if let last = lastChapterIndex, chapter < last {
-            markRead(last)
-            saveProgress(chapterIndex: last, page: segments.first { $0.chapterIndex == last }?.pages.count)
-        }
-        lastChapterIndex = chapter
-        if moved { protectCache(current: chapter) }
-        markReadIfFinished()
-        if moved || (currentSegment.map { currentPage >= $0.pages.count } ?? false) { updateCacheRetention() }
-        prefetchAhead()
-        if let segment = segments.last, segment.chapterIndex == chapter, currentPage >= segment.pages.count - 2 {
-            appendNextChapter()
-        }
-    }
-
-    private func reachedEnd(of chapterIndex: Int) {
-        markRead(chapterIndex)
-        updateCacheRetention()
-        appendNextChapter()
-    }
-
-    /// Baixa para o disco as próximas páginas antes de chegar nelas.
-    private func prefetchAhead() {
-        prefetchTask?.cancel()
-        prefetchTask = nil
-        guard settings.preloadCount > 0, !settings.preloadOnlyOnWifi || NetworkMonitor.shared.isOnWifi else { return }
-        let all = items
-        guard let current = currentItem, let index = all.firstIndex(of: current) else { return }
-        let upcoming = all.dropFirst(index + 1).compactMap(\.page).prefix(settings.preloadCount).filter { page in
-            URL(string: page.imageUrl)?.isFileURL == false
-        }
-        guard !upcoming.isEmpty else { return }
-        prefetchTask = Task {
-            for page in upcoming {
-                guard !Task.isCancelled else { break }
-                await ImageCache.shared.prefetch(urlString: page.imageUrl, referer: page.referer)
-            }
-        }
-    }
-
-    // MARK: - Progresso
-
-    /// Grava a página atual no capítulo, no histórico e o tempo de leitura.
-    private func saveProgress(chapterIndex: Int? = nil, page: Int? = nil) {
-        let index = chapterIndex ?? currentChapterIndex
-        guard !incognito, !segments.isEmpty, allChapters.indices.contains(index),
-              let segment = segments.first(where: { $0.chapterIndex == index }) else { return }
-        let ch = allChapters[index]
-        let page = min(max(page ?? currentPage, 1), segment.pages.count)
-        ChapterStore.saveProgress(page: page, totalPages: segment.pages.count, chapter: ch, mangaId: mangaId, context: modelContext)
-
-        let chapterId = Chapter.storageId(mangaId: mangaId, sourceId: ch.sourceId, remoteUrl: ch.remoteUrl)
-        var descriptor = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.id == chapterId })
-        descriptor.fetchLimit = 1
-        let entry: HistoryEntry
-        if let existing = try? modelContext.fetch(descriptor).first {
-            entry = existing
-        } else {
-            entry = HistoryEntry(mangaId: mangaId, chapterId: chapterId, mangaTitle: mangaTitle, chapterName: ch.name, coverUrl: coverUrl)
-            modelContext.insert(entry)
-        }
-        let now = Date()
-        // Tempo parado numa página conta até 5 min (depois disso, provavelmente largou o aparelho).
-        entry.timeRead += min(max(now.timeIntervalSince(lastTick), 0), 300)
-        lastTick = now
-        entry.mangaTitle = mangaTitle
-        entry.chapterName = ch.name
-        entry.coverUrl = coverUrl ?? entry.coverUrl
-        entry.readAt = now
-        entry.pageNumber = page
-        entry.totalPages = segment.pages.count
-        entry.sourceId = ch.sourceId
-        entry.chapterRemoteUrl = ch.remoteUrl
-        entry.mangaRemoteUrl = ch.mangaRemoteUrl
-        libraryManga?.lastReadAt = now
-        try? modelContext.save()
-    }
-
-    /// O capítulo conta como lido ao chegar na última página.
-    private func markReadIfFinished() {
-        guard let segment = currentSegment, currentPage >= segment.pages.count else { return }
-        markRead(segment.chapterIndex)
-    }
-
-    private func markRead(_ index: Int) {
-        guard allChapters.indices.contains(index) else { return }
-        sessionReadChapters.insert(index)
-        guard !incognito else { return }
-        let ch = allChapters[index]
-        guard ChapterStore.record(for: ch, mangaId: mangaId, context: modelContext)?.isRead != true else { return }
-        ChapterStore.setRead(true, chapter: ch, mangaId: mangaId, context: modelContext)
-    }
-
-    private func discardUnprotectedCache(_ index: Int) {
-        guard allChapters.indices.contains(index) else { return }
-        let key = ChapterPageCache.key(for: allChapters[index])
-        Task.detached(priority: .utility) { ChapterPageCache.shared.removeEligible([key]) }
-    }
-
-    /// Mantém protegidos apenas o capítulo atual e aquele carregado adiante.
-    private func protectCache(current: Int) {
-        var indices = [current]
-        if let next = nextChapterIndex(after: current) { indices.append(next) }
-        let keys = Set(indices.filter(allChapters.indices.contains).map { ChapterPageCache.key(for: allChapters[$0]) })
-        ChapterPageCache.shared.setProtected(keys, owner: cacheOwner)
-    }
-
-    private func updateCacheRetention(closing: Bool = false) {
-        let progress = readProgress()
-        let read = allChapters.indices.map { sessionReadChapters.contains($0) || (!incognito && progress.isRead(allChapters[$0])) }
-        let partial = allChapters.indices.map { visitedChapters.contains($0) || (!incognito && progress.pageInProgress(allChapters[$0]) != nil) }
-        let identities = allChapters.map { ChapterStore.progressKey($0) }
-        let indices = ChapterCachePolicy.eligible(read: read, partial: partial, identity: identities)
-        var keys = Set(indices.map { ChapterPageCache.key(for: allChapters[$0]) })
-        if closing {
-            let disposable = segments.map(\.chapterIndex).filter { (incognito || !visitedChapters.contains($0)) && allChapters.indices.contains($0) }
-            keys.formUnion(disposable.map { ChapterPageCache.key(for: allChapters[$0]) })
-            if incognito {
-                keys.formUnion(visitedChapters.filter(allChapters.indices.contains).map { ChapterPageCache.key(for: allChapters[$0]) })
-            }
-            ChapterPageCache.shared.releaseProtection(owner: cacheOwner)
-        }
-        let removableKeys = keys
-        Task.detached(priority: .utility) { ChapterPageCache.shared.removeEligible(removableKeys) }
-    }
-
-    // MARK: - Ajustes da obra
-
-    private func loadMangaSettings() {
-        let id = mangaId
-        var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        libraryManga = try? modelContext.fetch(descriptor).first
-        modeOverride = libraryManga?.readingMode.flatMap(ReadingMode.init(rawValue:))
-        orientationOverride = libraryManga?.orientation.flatMap(ReaderOrientation.init(rawValue:))
-    }
-
-    private func setModeOverride(_ newMode: ReadingMode?) {
-        modeOverride = newMode
-        libraryManga?.readingMode = newMode?.rawValue
-        try? modelContext.save()
-    }
-
-    private func setOrientationOverride(_ newValue: ReaderOrientation?) {
-        orientationOverride = newValue
-        libraryManga?.orientation = newValue?.rawValue
-        try? modelContext.save()
-    }
-
     private func applyScreenSettings() {
-        UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn
-        AppDelegate.lockOrientation(orientation.mask)
+        UIApplication.shared.isIdleTimerDisabled = model.settings.keepScreenOn
+        AppDelegate.lockOrientation(model.orientation.mask)
     }
 
     private func setCover(_ image: UIImage) {
-        guard let manga = libraryManga, let data = image.jpegData(compressionQuality: 0.9),
-              let name = CustomCoverStore.save(data) else { return }
-        CustomCoverStore.remove(manga.customCoverPath)
-        manga.customCoverPath = name
-        try? modelContext.save()
+        guard let data = image.jpegData(compressionQuality: 0.9), model.setCover(data) else { return }
         showToast("Capa da obra atualizada")
-    }
-}
-
-/// Buracos na numeração de capítulos.
-enum ChapterGaps {
-    /// Capítulos inteiros que faltam entre dois números (em qualquer ordem). Números
-    /// desconhecidos (≤ 0) não contam.
-    static func missing(between a: Double, and b: Double) -> Int {
-        guard a > 0, b > 0 else { return 0 }
-        let low = floor(min(a, b)), high = floor(max(a, b))
-        return max(0, Int(high - low) - 1)
     }
 }
 
@@ -1191,236 +766,6 @@ private struct TapZoneOverlay: View {
 }
 
 // MARK: - Chapter Drawer Sheet
-private struct ChapterDrawerSheet: View {
-    let chapters: [SourceChapterItem]
-    let currentIndex: Int
-    let onSelectChapter: (Int) -> Void
-
-    @State private var search = ""
-
-    private var filtered: [(index: Int, chapter: SourceChapterItem)] {
-        let indexed = chapters.enumerated().map { (index: $0.offset, chapter: $0.element) }
-        if search.isEmpty { return indexed }
-        return indexed.filter { $0.chapter.name.localizedCaseInsensitiveContains(search) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                List(filtered, id: \.chapter.id) { item in
-                    Button {
-                        onSelectChapter(item.index)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.chapter.name)
-                                    .font(.subheadline)
-                                    .fontWeight(item.index == currentIndex ? .bold : .regular)
-                                    .foregroundStyle(item.index == currentIndex ? Color.blue : Color.primary)
-
-                                if let scan = item.chapter.scanlator {
-                                    Text(scan)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            Spacer()
-
-                            if item.index == currentIndex {
-                                Image(systemName: "checkmark")
-                                    .font(.footnote.bold())
-                                    .foregroundStyle(.blue)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-                .listStyle(.plain)
-                .onAppear {
-                    if chapters.indices.contains(currentIndex) {
-                        proxy.scrollTo(chapters[currentIndex].id, anchor: .center)
-                    }
-                }
-            }
-            .navigationTitle("Capítulos (\(chapters.count))")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Buscar capítulo...")
-        }
-    }
-}
-
-// MARK: - Reader Preferences
-enum ReaderPreferences {
-    static func volumeButtonsFooter(inverted: Bool) -> String {
-        let (forward, back) = inverted ? ("Volume +", "Volume −") : ("Volume −", "Volume +")
-        return "\(forward) avança e \(back) volta. No fim do capítulo, o próximo é aberto em seguida. Enquanto ligado, os botões não mudam o volume dentro do leitor."
-    }
-}
-
-// MARK: - Reader Settings Sheet
-private struct ReaderSettingsSheet: View {
-    @Bindable var settings: ReaderSettings
-    @Binding var modeOverride: ReadingMode?
-    @Binding var orientationOverride: ReaderOrientation?
-    let canSavePerManga: Bool
-    let onClose: () -> Void
-
-    @AppStorage(Preferences.Key.readerVolumeButtons) private var volumeButtons = Preferences.Default.readerVolumeButtons
-    @AppStorage(Preferences.Key.readerInvertVolumeButtons) private var invertVolumeButtons = Preferences.Default.readerInvertVolumeButtons
-    @AppStorage(Preferences.Key.incognito) private var incognito = Preferences.Default.incognito
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Nesta obra", selection: $modeOverride) {
-                        Text("Padrão (\(settings.defaultMode.shortTitle))").tag(ReadingMode?.none)
-                        ForEach(ReadingMode.allCases) { mode in
-                            Text(mode.title).tag(ReadingMode?.some(mode))
-                        }
-                    }
-                    Picker("Padrão", selection: $settings.defaultMode) {
-                        ForEach(ReadingMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                } header: {
-                    Text("Modo de leitura")
-                } footer: {
-                    if !canSavePerManga {
-                        Text("O modo desta obra só fica salvo para obras da biblioteca.")
-                    }
-                }
-
-                Section("Toque") {
-                    Picker("Zonas de toque", selection: $settings.tapZones) {
-                        ForEach(TapZoneLayout.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("Inverter zonas", selection: $settings.tapInversion) {
-                        ForEach(TapInversion.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-
-                Section("Paginado") {
-                    Picker("Escala", selection: $settings.pageScale) {
-                        ForEach(PageScale.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("Posição inicial do zoom", selection: $settings.zoomStart) {
-                        ForEach(ZoomStart.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Duas páginas na horizontal", isOn: $settings.dualPageInLandscape)
-                    Toggle("Girar páginas largas no retrato", isOn: $settings.rotateWidePages)
-                }
-
-                Section("Webtoon") {
-                    VStack(alignment: .leading) {
-                        Text("Margem lateral: \(Int(settings.webtoonSidePadding))%")
-                        Slider(value: $settings.webtoonSidePadding, in: 0...25, step: 5)
-                    }
-                }
-
-                Section("Geral") {
-                    Toggle("Cortar bordas", isOn: $settings.cropBorders)
-                    Picker("Fundo", selection: $settings.background) {
-                        ForEach(ReaderBackground.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Mostrar número da página", isOn: $settings.showPageNumber)
-                    Toggle("Manter tela ligada", isOn: $settings.keepScreenOn)
-                    Picker("Orientação nesta obra", selection: $orientationOverride) {
-                        Text("Padrão (\(settings.defaultOrientation.title))").tag(ReaderOrientation?.none)
-                        ForEach(ReaderOrientation.allCases) { Text($0.title).tag(ReaderOrientation?.some($0)) }
-                    }
-                    Picker("Orientação padrão", selection: $settings.defaultOrientation) {
-                        ForEach(ReaderOrientation.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Sempre mostrar transição de capítulo", isOn: $settings.alwaysShowTransition)
-                }
-
-                Section("Cores") {
-                    VStack(alignment: .leading) {
-                        Text("Escurecer: \(Int(settings.dimming * 100))%")
-                        Slider(value: $settings.dimming, in: 0...0.8)
-                    }
-                    Toggle("Escala de cinza", isOn: $settings.grayscale)
-                    Toggle("Inverter cores", isOn: $settings.invertColors)
-                    Toggle("Filtro de cor", isOn: $settings.colorFilterEnabled)
-                    if settings.colorFilterEnabled {
-                        ColorPicker("Cor do filtro", selection: $settings.colorFilterColor, supportsOpacity: false)
-                        Picker("Mistura", selection: $settings.colorFilterBlend) {
-                            ForEach(ColorFilterBlend.allCases) { Text($0.title).tag($0) }
-                        }
-                    }
-                }
-
-                Section("Capítulos") {
-                    Toggle("Pular capítulos lidos", isOn: $settings.skipRead)
-                    Toggle("Pular capítulos repetidos", isOn: $settings.skipDuplicates)
-                    Stepper("Pré-carregar \(settings.preloadCount) páginas", value: $settings.preloadCount, in: 0...10)
-                    Toggle("Pré-carregar só no Wi‑Fi", isOn: $settings.preloadOnlyOnWifi)
-                }
-
-                Section {
-                    Toggle("Modo anônimo", isOn: $incognito)
-                } footer: {
-                    Text("Enquanto ligado, nada vai para o histórico e o progresso não é salvo.")
-                }
-
-                Section {
-                    Toggle("Virar página com o volume", isOn: $volumeButtons)
-                    Toggle("Inverter botões", isOn: $invertVolumeButtons)
-                        .disabled(!volumeButtons)
-                } header: {
-                    Text("Botões de Volume")
-                } footer: {
-                    Text(ReaderPreferences.volumeButtonsFooter(inverted: invertVolumeButtons))
-                }
-            }
-            .navigationTitle("Ajustes do Leitor")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Pronto", action: onClose)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Chapter Info Sheet
-private struct ChapterInfoSheet: View {
-    let mangaTitle: String
-    let chapter: SourceChapterItem?
-    let totalPages: Int
-    let onClose: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section(header: Text("Informações")) {
-                    LabeledContent("Obra", value: mangaTitle)
-                    LabeledContent("Capítulo", value: chapter?.name ?? "-")
-                    if let scan = chapter?.scanlator, !scan.isEmpty {
-                        LabeledContent("Scanlator", value: scan)
-                    }
-                    if let chapter {
-                        LabeledContent("Fonte", value: SourceManager.shared.sourceName(id: chapter.sourceId))
-                    }
-                    LabeledContent("Páginas", value: "\(totalPages)")
-                }
-            }
-            .navigationTitle("Detalhes do Capítulo")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fechar", action: onClose)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Avisos
 private enum ReaderEdgeHint: Equatable {
     case loadingNext
     case lastChapter

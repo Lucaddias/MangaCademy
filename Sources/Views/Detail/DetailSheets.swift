@@ -118,7 +118,7 @@ struct ScanlatorFilterSheet: View {
 
 /// Fontes da obra unificada: separar uma unificação errada, anexar à mão e trocar a capa.
 struct ManageSourcesSheet: View {
-    let model: WorkDetailModel
+    let model: WorkDetailViewModel
     let onChange: () -> Void
     let onCoverChange: (WorkSourceRef) -> Void
     @Environment(\.dismiss) private var dismiss

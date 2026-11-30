@@ -67,7 +67,7 @@ struct WorkLoadStateTests {
         var work = UnifiedWork(ref: refA)
         work.merge(ref: refB, altTitles: [])
 
-        let model = WorkDetailModel(work: work)
+        let model = WorkDetailViewModel(work: work)
         let mangaId = work.id
 
         let validPt = Chapter(mangaId: mangaId, remoteUrl: "/a/1", name: "Cap. 1", chapterNumber: 1, orderIndex: 0, sourceId: "a", language: "pt-BR", mangaRemoteUrl: "/a")
@@ -129,7 +129,7 @@ struct WorkLoadStateTests {
         var work = UnifiedWork(ref: refA)
         work.merge(ref: refB, altTitles: [])
 
-        let model = WorkDetailModel(work: work)
+        let model = WorkDetailViewModel(work: work)
         let saved = Chapter(mangaId: work.id, remoteUrl: "/a/1", name: "Cap. 1", chapterNumber: 1, orderIndex: 0, sourceId: "a", language: "pt-BR", mangaRemoteUrl: "/a")
         saved.dateFetch = Date()
 
@@ -145,7 +145,7 @@ struct WorkLoadStateTests {
         #expect(model.chapters.map(\.remoteUrl) == ["/a/1"])
 
         // Também preserva o idioma salvo se apenas outra fonte responder enquanto a preferida está pendente, sem snapshot local em "pt-BR".
-        let pendingOnlyModel = WorkDetailModel(work: work)
+        let pendingOnlyModel = WorkDetailViewModel(work: work)
         pendingOnlyModel.seedLocalSnapshot(records: [], mangaId: work.id, filter: .portuguese, savedLanguage: "pt-BR")
         var partialOther = WorkLoadState(work: work)
         partialOther.add(ref: refB, sourceLanguage: "en", detail: SourceMangaDetail(remoteUrl: "/b", title: "Obra"), chapters: [chapter(1, language: "en")])

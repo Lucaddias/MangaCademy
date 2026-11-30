@@ -94,3 +94,8 @@ public final class DownloadStore: @unchecked Sendable {
     public func size(mangaId: String) -> Int64 { size(of: mangaDirectory(mangaId: mangaId)) }
     public var totalSize: Int64 { size(of: root) }
 }
+
+extension Notification.Name {
+    /// Algum capítulo foi baixado ou apagado.
+    static let downloadsChanged = Notification.Name("downloadsChanged")
+}

@@ -1,16 +1,6 @@
 import SwiftUI
 import SwiftData
 
-/// Capítulo a abrir direto da biblioteca ("continuar lendo").
-struct LibraryReadingTarget: Identifiable {
-    let mangaId: String
-    let title: String
-    let coverUrl: String?
-    let chapters: [SourceChapterItem]
-    let index: Int
-    var id: String { "\(mangaId)#\(index)" }
-}
-
 public struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }, sort: \.title)
@@ -22,11 +12,9 @@ public struct LibraryView: View {
     @Query private var trackRecords: [TrackRecord]
 
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @State private var settings = LibrarySettings.shared
+    @State private var model = LibraryViewModel()
     @State private var updater = LibraryUpdater.shared
-    @State private var searchText = ""
     @State private var path: [UnifiedWork] = []
-    @State private var downloadCounts: [String: Int] = [:]
 
     @State private var isSelecting = false
     @State private var selection: Set<String> = []
@@ -41,65 +29,22 @@ public struct LibraryView: View {
 
     // MARK: - Dados
 
-    /// Abas: "Padrão" (se tiver obras ou não houver categorias) e as categorias criadas.
     private var tabs: [(id: String, name: String)] {
-        let known = Set(categories.map(\.id))
-        let hasDefault = categories.isEmpty || favoriteMangas.contains { Set($0.categoryIds).isDisjoint(with: known) }
-        return (hasDefault ? [("", "Padrão")] : []) + categories.map { ($0.id, $0.name) }
+        model.tabs(categories: categories, favorites: favoriteMangas)
     }
 
     private var activeTab: String {
-        let ids = tabs.map(\.id)
-        return ids.contains(settings.selectedCategory) ? settings.selectedCategory : (ids.first ?? "")
-    }
-
-    private func mangas(in tab: String) -> [Manga] {
-        guard settings.showCategoryTabs, !categories.isEmpty else { return favoriteMangas }
-        let known = Set(categories.map(\.id))
-        if tab.isEmpty { return favoriteMangas.filter { Set($0.categoryIds).isDisjoint(with: known) } }
-        return favoriteMangas.filter { $0.categoryIds.contains(tab) }
+        model.activeTab(categories: categories, favorites: favoriteMangas)
     }
 
     private var visibleMangas: [Manga] {
-        let started = Set(activeChapters.filter { $0.isRead || $0.lastPageRead > 0 }.map(\.mangaId))
-        let bookmarked = Set(activeChapters.filter(\.isBookmarked).map(\.mangaId))
-        let tracked = Set(trackRecords.map(\.mangaId))
-        let candidates = mangas(in: activeTab)
-        let byId = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let entries = candidates.map { manga -> LibraryEntry in
-            let refs = UnifiedWork.refs(fromJSON: manga.sourcesJSON)
-            return LibraryEntry(
-                id: manga.id,
-                title: manga.title,
-                altTitles: refs.map(\.title),
-                author: manga.author,
-                artist: manga.artist,
-                genres: manga.genres,
-                sourceNames: refs.map(\.sourceName),
-                sourceIds: refs.map(\.sourceId) + [manga.sourceId],
-                status: manga.status,
-                unreadCount: manga.unreadCount,
-                chapterCount: manga.chapterCount,
-                lastReadAt: manga.lastReadAt,
-                lastUpdated: manga.lastUpdated,
-                latestUploadAt: manga.latestUploadAt,
-                favoriteAt: manga.favoriteAt,
-                isStarted: started.contains(manga.id),
-                hasBookmarks: bookmarked.contains(manga.id),
-                isDownloaded: (downloadCounts[manga.id] ?? 0) > 0,
-                isTracked: tracked.contains(manga.id)
-            )
-        }
-        var filters = LibraryQuery.Filters()
-        filters.unread = settings.filterUnread
-        filters.started = settings.filterStarted
-        filters.completed = settings.filterCompleted
-        filters.bookmarked = settings.filterBookmarked
-        filters.downloaded = DownloadSettings.shared.downloadedOnly ? .include : settings.filterDownloaded
-        filters.tracked = settings.filterTracked
-        filters.tags = settings.filterTags
-        return LibraryQuery.apply(entries, filters: filters, search: searchText, sort: settings.sort, ascending: settings.ascending, seed: settings.randomSeed)
-            .compactMap { byId[$0.id] }
+        model.visibleMangas(
+            in: activeTab,
+            favorites: favoriteMangas,
+            categories: categories,
+            activeChapters: activeChapters,
+            trackRecords: trackRecords
+        )
     }
 
     private var selectedMangas: [Manga] {
@@ -109,6 +54,7 @@ public struct LibraryView: View {
     // MARK: - Corpo
 
     public var body: some View {
+        @Bindable var model = model
         NavigationStack(path: $path) {
             content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,10 +64,10 @@ public struct LibraryView: View {
             .navigationDestination(for: UnifiedWork.self) { work in
                 MangaDetailView(work: work)
             }
-            .searchable(text: $searchText, prompt: "Título, autor:, genero:, src:")
+            .searchable(text: $model.searchText, prompt: "Título, autor:, genero:, src:")
             .toolbar { toolbar }
             .sheet(isPresented: $showSettings) {
-                LibrarySettingsSheet(settings: settings, tags: GenreTags.counts(favoriteMangas.map(\.genres)))
+                LibrarySettingsSheet(settings: model.settings, tags: GenreTags.counts(favoriteMangas.map(\.genres)))
             }
             .sheet(isPresented: Binding(get: { !categoryTargets.isEmpty }, set: { if !$0 { categoryTargets = [] } })) {
                 CategoryPickerSheet(mangas: categoryTargets)
@@ -132,20 +78,20 @@ public struct LibraryView: View {
             .fullScreenCover(item: $readingTarget) { target in
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
             }
-            .task(id: favoriteMangas.count) { refreshDownloadCounts() }
+            .task(id: favoriteMangas.count) { model.refreshDownloadCounts(favorites: favoriteMangas) }
             .onChange(of: AppNavigation.shared.pendingMangaId, initial: true) { _, id in
                 guard let id, let manga = favoriteMangas.first(where: { $0.id == id }) else { return }
                 AppNavigation.shared.pendingMangaId = nil
                 path = [UnifiedWork(libraryManga: manga)]
             }
-            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in refreshDownloadCounts() }
+            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.refreshDownloadCounts(favorites: favoriteMangas) }
         }
     }
 
     /// Categorias e progresso da atualização, por cima da grade (translúcido, não empurra o conteúdo).
     @ViewBuilder
     private var header: some View {
-        let showsTabs = settings.showCategoryTabs && tabs.count > 1 && !favoriteMangas.isEmpty
+        let showsTabs = model.settings.showCategoryTabs && tabs.count > 1 && !favoriteMangas.isEmpty
         if showsTabs || updater.isRunning {
             VStack(spacing: Theme.Space.s) {
                 if showsTabs { categoryBar }
@@ -161,9 +107,9 @@ public struct LibraryView: View {
                 ForEach(tabs, id: \.id) { tab in
                     let selected = tab.id == activeTab
                     Button {
-                        withAnimation(.snappy) { settings.selectedCategory = tab.id }
+                        withAnimation(.snappy) { model.settings.selectedCategory = tab.id }
                     } label: {
-                        Chip(title: tab.name, count: mangas(in: tab.id).count, isSelected: selected)
+                        Chip(title: tab.name, count: model.mangas(in: tab.id, categories: categories, favorites: favoriteMangas).count, isSelected: selected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -190,11 +136,11 @@ public struct LibraryView: View {
                 ScrollView {
                     if list.isEmpty {
                         ContentUnavailableView(
-                            settings.hasActiveFilter || !searchText.isEmpty ? "Nada com esses filtros" : "Categoria vazia",
+                            model.settings.hasActiveFilter || !model.searchText.isEmpty ? "Nada com esses filtros" : "Categoria vazia",
                             systemImage: "line.3.horizontal.decrease.circle"
                         )
                         .padding(.top, 60)
-                    } else if settings.displayMode == .list {
+                    } else if model.settings.displayMode == .list {
                         LazyVStack(spacing: 0) {
                             ForEach(list) { manga in
                                 cell(manga)
@@ -217,18 +163,18 @@ public struct LibraryView: View {
                 }
                 .refreshable {
                     // Puxar para atualizar atualiza a aba aberta.
-                    await updater.update(categoryId: settings.showCategoryTabs && !categories.isEmpty ? activeTab : nil, context: modelContext)
+                    await updater.update(categoryId: model.settings.showCategoryTabs && !categories.isEmpty ? activeTab : nil, context: modelContext)
                 }
             }
         }
     }
 
     private func columns(width: CGFloat, landscape: Bool) -> [GridItem] {
-        let count = landscape ? settings.landscapeColumns : settings.portraitColumns
+        let count = landscape ? model.settings.landscapeColumns : model.settings.portraitColumns
         if count > 0 {
             return Array(repeating: GridItem(.flexible(), spacing: Theme.Space.gutter), count: count)
         }
-        let minimum: CGFloat = settings.displayMode == .coverOnly ? 90 : 105
+        let minimum: CGFloat = model.settings.displayMode == .coverOnly ? 90 : 105
         return [GridItem(.adaptive(minimum: minimum, maximum: 130), spacing: Theme.Space.gutter)]
     }
 
@@ -237,13 +183,13 @@ public struct LibraryView: View {
         let item = MangaGridItem(
             work: work,
             filter: filter,
-            unreadCount: settings.showUnreadBadge && manga.unreadCount > 0 ? manga.unreadCount : nil
+            unreadCount: model.settings.showUnreadBadge && manga.unreadCount > 0 ? manga.unreadCount : nil
         )
         .library(
-            mode: settings.displayMode,
-            downloadCount: settings.showDownloadBadge ? downloadCounts[manga.id] : nil,
+            mode: model.settings.displayMode,
+            downloadCount: model.settings.showDownloadBadge ? model.downloadCount(for: manga) : nil,
             isSelected: selection.contains(manga.id),
-            onContinue: settings.showContinueButton && manga.unreadCount > 0 && !isSelecting ? { continueReading(manga) } : nil
+            onContinue: model.settings.showContinueButton && manga.unreadCount > 0 && !isSelecting ? { readingTarget = model.readingTarget(for: manga, context: modelContext) } : nil
         )
         return Button {
             if isSelecting {
@@ -252,7 +198,7 @@ public struct LibraryView: View {
                 path.append(work)
             }
         } label: {
-            if settings.showLanguageBadge { item } else { item.withoutLanguages() }
+            if model.settings.showLanguageBadge { item } else { item.withoutLanguages() }
         }
         .buttonStyle(.plain)
         .simultaneousGesture(LongPressGesture().onEnded { _ in
@@ -309,7 +255,7 @@ public struct LibraryView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSettings = true } label: {
-                    Image(systemName: settings.hasActiveFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Image(systemName: model.settings.hasActiveFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .accessibilityLabel("Filtrar, ordenar e exibição")
             }
@@ -349,68 +295,18 @@ public struct LibraryView: View {
     }
 
     private func markSelected(read: Bool) {
-        for manga in selectedMangas {
-            ChapterStore.setAllRead(read, mangaId: manga.id, context: modelContext)
-        }
+        model.markRead(read, mangas: selectedMangas, context: modelContext)
         endSelection()
     }
 
     private func removeSelected() {
-        for manga in selectedMangas {
-            LibraryActions.removeFromLibrary(manga, context: modelContext)
-        }
-        try? modelContext.save()
+        model.remove(selectedMangas, context: modelContext)
         endSelection()
     }
 
-    private func continueReading(_ manga: Manga) {
-        let list = ChapterStore.savedChapterList(for: manga, context: modelContext)
-        let progress = ChapterProgress(records: ChapterStore.records(mangaId: manga.id, context: modelContext), mangaId: manga.id)
-        guard let index = list.lastIndex(where: { !progress.isRead($0) }) else { return }
-        let work = UnifiedWork(libraryManga: manga)
-        readingTarget = LibraryReadingTarget(mangaId: manga.id, title: manga.title, coverUrl: work.coverUrl, chapters: list, index: index)
-    }
-
-    /// Põe na fila os capítulos não lidos das obras selecionadas.
     private func downloadSelected() {
-        for manga in selectedMangas {
-            let list = ChapterStore.savedChapterList(for: manga, context: modelContext)
-            let progress = ChapterProgress(records: ChapterStore.records(mangaId: manga.id, context: modelContext), mangaId: manga.id)
-            DownloadManager.shared.enqueue(list.filter { !progress.isRead($0) }, mangaId: manga.id, mangaTitle: manga.title)
-        }
+        model.downloadUnread(in: selectedMangas, context: modelContext)
         endSelection()
-    }
-
-    private func refreshDownloadCounts() {
-        var counts: [String: Int] = [:]
-        for manga in favoriteMangas {
-            let count = DownloadStore.shared.downloadedCount(mangaId: manga.id)
-            if count > 0 { counts[manga.id] = count }
-        }
-        downloadCounts = counts
-    }
-}
-
-/// Ações sobre obras da biblioteca usadas em mais de uma tela.
-@MainActor
-enum LibraryActions {
-    static func removeFromLibrary(_ manga: Manga, context: ModelContext) {
-        manga.isFavorite = false
-        manga.favoriteAt = nil
-        if DownloadSettings.shared.deleteOnRemoveFromLibrary {
-            DownloadManager.shared.cancel(mangaId: manga.id)
-            DownloadStore.shared.deleteManga(mangaId: manga.id)
-            NotificationCenter.default.post(name: .downloadsChanged, object: nil)
-        }
-    }
-
-    /// Categorias de uma obra recém-adicionada, segundo o ajuste "categoria padrão".
-    /// Devolve true quando é preciso perguntar ao usuário.
-    static func applyDefaultCategory(to manga: Manga, categories: [MangaCategory]) -> Bool {
-        let setting = LibrarySettings.shared.defaultCategory
-        if setting == "ask" { return !categories.isEmpty }
-        if !setting.isEmpty, categories.contains(where: { $0.id == setting }) { manga.categoryIds = [setting] }
-        return false
     }
 }
 
@@ -446,9 +342,4 @@ struct UpdateProgressBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Atualizando \(updater.progress) de \(updater.total)")
     }
-}
-
-extension Notification.Name {
-    /// Algum capítulo foi baixado ou apagado.
-    static let downloadsChanged = Notification.Name("downloadsChanged")
 }
