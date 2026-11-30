@@ -1,63 +1,5 @@
 import SwiftUI
 import SwiftData
-import UserNotifications
-
-/// Aba aberta e o que precisa de navegação entre telas (notificações, atalhos, links).
-@MainActor
-@Observable
-final class AppNavigation {
-    static let shared = AppNavigation()
-
-    enum Tab: Hashable { case library, updates, history, browse, settings }
-
-    var tab: Tab = .library
-    /// Obra a abrir na biblioteca (Spotlight, link `mangacademy://obra/...`).
-    var pendingMangaId: String?
-    /// Última vez que a aba Novidades foi aberta (o selo conta o que veio depois).
-    var updatesLastViewed: Date {
-        didSet { UserDefaults.standard.set(updatesLastViewed, forKey: "updates_last_viewed") }
-    }
-
-    private init() {
-        updatesLastViewed = UserDefaults.standard.object(forKey: "updates_last_viewed") as? Date ?? .distantPast
-    }
-}
-
-/// Capítulo novo de uma obra da biblioteca.
-struct UpdateItem: Identifiable {
-    let chapter: SourceChapterItem
-    let manga: Manga
-    let date: Date
-    let isRead: Bool
-    var id: String { "\(manga.id)|\(chapter.id)" }
-}
-
-enum UpdatesFeed {
-    /// Capítulos que entraram depois de a obra ir para a biblioteca, no idioma dela, sem repetição.
-    @MainActor
-    static func items(records: [Chapter], favorites: [Manga]) -> [UpdateItem] {
-        let byId = Dictionary(favorites.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let excludedByMangaId = Dictionary(
-            byId.map { ($0.key, Set($0.value.excludedScanlators)) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var seen = Set<String>()
-        var readKeys = Set<String>()
-        for record in records where record.isRead { readKeys.insert("\(record.mangaId)|\(ChapterStore.progressKey(record))") }
-        var result: [UpdateItem] = []
-        for record in records {
-            guard let date = record.dateFetch, let manga = byId[record.mangaId],
-                  date > (manga.favoriteAt ?? .distantPast).addingTimeInterval(1) else { continue }
-            if let language = manga.preferredLanguage, (record.language ?? "all") != language { continue }
-            let key = "\(manga.id)|\(ChapterStore.progressKey(record))"
-            let item = ChapterStore.item(from: record)
-            if ScanlatorFilter.isExcluded(item, excluded: excludedByMangaId[manga.id] ?? []) { continue }
-            guard seen.insert(key).inserted else { continue }
-            result.append(UpdateItem(chapter: item, manga: manga, date: date, isRead: record.isRead || readKeys.contains(key)))
-        }
-        return result
-    }
-}
 
 struct UpdatesView: View {
     @Environment(\.modelContext) private var modelContext
@@ -65,12 +7,10 @@ struct UpdatesView: View {
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
-    @State private var updater = LibraryUpdater.shared
+    @State private var model = UpdatesViewModel()
     @AppStorage("updates_filter_unread") private var onlyUnread = false
     @AppStorage("updates_filter_downloaded") private var onlyDownloaded = false
-    @State private var categoryFilter: String?
     @State private var readingTarget: LibraryReadingTarget?
-    @State private var downloadVersion = 0
 
     init() {
         // Últimos 90 dias de capítulos novos.
@@ -82,52 +22,41 @@ struct UpdatesView: View {
         )
     }
 
-    private var items: [UpdateItem] {
-        _ = downloadVersion
-        let knownCategoryIDs = Set(categories.map(\.id))
-        let categoryIDsByMangaID = Dictionary(
-            favorites.map { ($0.id, Set($0.categoryIds).intersection(knownCategoryIDs)) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return UpdatesFeed.items(records: records, favorites: favorites).filter { item in
-            if onlyUnread && item.isRead { return false }
-            if (onlyDownloaded || DownloadSettings.shared.downloadedOnly) && !DownloadStore.shared.isDownloaded(item.chapter, mangaId: item.manga.id) { return false }
-            if let categoryFilter {
-                let mine = categoryIDsByMangaID[item.manga.id] ?? []
-                return categoryFilter.isEmpty ? mine.isEmpty : mine.contains(categoryFilter)
-            }
-            return true
-        }
-    }
-
     var body: some View {
+        @Bindable var model = model
         NavigationStack {
-            let items = items
+            let items = model.items(
+                records: records,
+                favorites: favorites,
+                categories: categories,
+                onlyUnread: onlyUnread,
+                onlyDownloaded: onlyDownloaded
+            )
             let days = Dictionary(grouping: items) { Calendar.current.startOfDay(for: $0.date) }
             List {
                 Group {
-                    if updater.isRunning {
-                        UpdateProgressBar(updater: updater)
+                    if model.updater.isRunning {
+                        UpdateProgressBar(updater: model.updater)
                             .listRowInsets(EdgeInsets())
                             .padding(.vertical, Theme.Space.s)
                     }
-                    if !updater.errors.isEmpty {
+                    if !model.updater.errors.isEmpty {
                         NavigationLink {
                             UpdateErrorsView()
                         } label: {
-                            Label("\(updater.errors.count) falhas", systemImage: "exclamationmark.triangle")
+                            Label("\(model.updater.errors.count) falhas", systemImage: "exclamationmark.triangle")
                                 .textRole(.meta)
                                 .foregroundStyle(Theme.caution)
                         }
-                        .accessibilityLabel("\(updater.errors.count) obras falharam na última atualização")
+                        .accessibilityLabel("\(model.updater.errors.count) obras falharam na última atualização")
                     }
-                    if items.isEmpty && !updater.isRunning {
+                    if items.isEmpty && !model.updater.isRunning {
                         ContentUnavailableView {
                             Label("Sem novidades", systemImage: "bell")
                         } description: {
                             Text(lastRunText)
                         } actions: {
-                            Button("Atualizar") { runUpdate() }
+                            Button("Atualizar") { Task { await model.runUpdate(context: modelContext) } }
                                 .buttonStyle(.borderedProminent)
                         }
                     }
@@ -154,7 +83,7 @@ struct UpdatesView: View {
             .listStyle(.plain)
             .themedList()
             .navigationTitle("Novidades")
-            .refreshable { await updater.update(categoryId: nil, context: modelContext) }
+            .refreshable { await model.updater.update(categoryId: nil, context: modelContext) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
@@ -169,21 +98,21 @@ struct UpdatesView: View {
                         Toggle("Só não lidos", isOn: $onlyUnread)
                         Toggle("Só baixados", isOn: $onlyDownloaded)
                         if !categories.isEmpty {
-                            Picker("Categoria", selection: $categoryFilter) {
+                            Picker("Categoria", selection: $model.categoryFilter) {
                                 Text("Todas").tag(String?.none)
                                 Text("Padrão").tag(String?.some(""))
                                 ForEach(categories) { Text($0.name).tag(String?.some($0.id)) }
                             }
                         }
                         Divider()
-                        Button { markAll(items, read: true) } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
+                        Button { model.markAll(items, read: true, context: modelContext) } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
                     } label: {
-                        Image(systemName: onlyUnread || onlyDownloaded || categoryFilter != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        Image(systemName: onlyUnread || onlyDownloaded || model.categoryFilter != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { runUpdate() } label: { Image(systemName: "arrow.clockwise") }
-                        .disabled(updater.isRunning)
+                    Button { Task { await model.runUpdate(context: modelContext) } } label: { Image(systemName: "arrow.clockwise") }
+                        .disabled(model.updater.isRunning)
                         .accessibilityLabel("Atualizar biblioteca")
                 }
             }
@@ -191,19 +120,19 @@ struct UpdatesView: View {
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
             }
             .onAppear { AppNavigation.shared.updatesLastViewed = Date() }
-            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in downloadVersion += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.downloadsChanged() }
         }
     }
 
     private var lastRunText: String {
-        guard let last = updater.lastRun else { return "Puxe para atualizar." }
+        guard let last = model.updater.lastRun else { return "Puxe para atualizar." }
         return "Atualizado \(last.formatted(.relative(presentation: .named)))."
     }
 
     private func row(_ item: UpdateItem, continuesPrevious: Bool) -> some View {
         let work = UnifiedWork(libraryManga: item.manga)
         return Button {
-            open(item)
+            readingTarget = model.readingTarget(for: item, context: modelContext)
         } label: {
             HStack(spacing: Theme.Space.m) {
                 Group {
@@ -248,35 +177,6 @@ struct UpdatesView: View {
         }
     }
 
-    private func open(_ item: UpdateItem) {
-        var list = ChapterStore.savedChapterList(for: item.manga, context: modelContext)
-        let key = ChapterStore.progressKey(item.chapter)
-        let index: Int
-        if let found = list.firstIndex(where: { $0.id == item.chapter.id }) {
-            index = found
-        } else if let found = list.firstIndex(where: { ChapterStore.progressKey($0) == key }) {
-            list[found] = item.chapter
-            index = found
-        } else {
-            list = [item.chapter]
-            index = 0
-        }
-        let work = UnifiedWork(libraryManga: item.manga)
-        readingTarget = LibraryReadingTarget(mangaId: item.manga.id, title: item.manga.title, coverUrl: work.coverUrl, chapters: list, index: index)
-    }
-
-    private func markAll(_ items: [UpdateItem], read: Bool) {
-        for item in items where item.isRead != read {
-            ChapterStore.setRead(read, chapter: item.chapter, mangaId: item.manga.id, context: modelContext)
-        }
-    }
-
-    private func runUpdate() {
-        Task {
-            if UpdateSettings.shared.notify { _ = await UpdateNotifier.requestPermission() }
-            await updater.update(categoryId: nil, context: modelContext)
-        }
-    }
 }
 
 /// Próximos lançamentos previstos (intervalo mediano entre capítulos de cada obra).

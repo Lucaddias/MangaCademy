@@ -93,32 +93,19 @@ public struct HistoryView: View {
                 }
             }
             .confirmationDialog("Limpar todo o histórico?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("Limpar", role: .destructive) { clearAll() }
+                Button("Limpar", role: .destructive) {
+                    HistoryViewModel.delete(historyEntries, context: modelContext)
+                }
             }
         }
     }
 
-    /// Abre a obra: a da biblioteca (com todas as fontes) ou a da fonte em que foi lida.
     private func openWork(_ entry: HistoryEntry) {
-        if let manga = libraryMangas.first(where: { $0.id == entry.mangaId }) {
-            detailWork = UnifiedWork(libraryManga: manga)
-        } else {
-            detailWork = UnifiedWork(storedId: entry.mangaId, title: entry.mangaTitle, coverUrl: entry.coverUrl)
-        }
+        detailWork = HistoryViewModel.work(for: entry, favorites: libraryMangas)
     }
 
     private func deleteEntries(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(historyEntries[index])
-        }
-        try? modelContext.save()
-    }
-
-    private func clearAll() {
-        for entry in historyEntries {
-            modelContext.delete(entry)
-        }
-        try? modelContext.save()
+        HistoryViewModel.delete(offsets.map { historyEntries[$0] }, context: modelContext)
     }
 }
 
@@ -147,11 +134,10 @@ private struct HistoryReaderLauncher: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @State private var resumed: HistoryResume.Resumed?
-    @State private var errorMessage: String?
+    @State private var model = HistoryViewModel()
 
     var body: some View {
-        if let resumed {
+        if let resumed = model.resumed {
             ReaderView(
                 mangaId: entry.mangaId,
                 mangaTitle: entry.mangaTitle,
@@ -162,7 +148,7 @@ private struct HistoryReaderLauncher: View {
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
-                if let errorMessage {
+                if let errorMessage = model.errorMessage {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.largeTitle)
@@ -195,11 +181,7 @@ private struct HistoryReaderLauncher: View {
             // Fundo sempre preto: cores e botões no tom escuro
             .environment(\.colorScheme, .dark)
             .task {
-                do {
-                    resumed = try await HistoryResume.resume(entry, context: modelContext)
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
+                await model.resume(entry, context: modelContext)
             }
         }
     }
