@@ -28,7 +28,8 @@ final class UpdateSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
-        intervalHours = defaults.object(forKey: "update_interval_hours") as? Int ?? 24
+        // 12 h é o padrão do Mihon e faz o aviso de capítulo novo chegar no mesmo dia.
+        intervalHours = defaults.object(forKey: "update_interval_hours") as? Int ?? 12
         onlyOnWifi = bool("update_only_wifi", true)
         skipCompleted = bool("update_skip_completed", true)
         skipNotStarted = bool("update_skip_not_started", false)
@@ -51,6 +52,9 @@ struct UpdateError: Codable, Identifiable, Hashable {
 
 /// Atualiza a biblioteca: consulta as fontes de cada obra e salva os capítulos novos
 /// (equivalente ao `LibraryUpdateJob` do Mihon).
+///
+/// A rede e o parsing rodam fora da MainActor; só a gravação no SwiftData acontece nela, em
+/// pequenos lotes, para a interface continuar respondendo enquanto a barra de progresso anda.
 @MainActor
 @Observable
 final class LibraryUpdater {
@@ -65,7 +69,14 @@ final class LibraryUpdater {
     private(set) var lastNewCount = 0
 
     private static let maxConcurrentWorks = 3
+    /// Quantas obras acumular antes de gravar o contexto. Gravar a cada capítulo acorda todas
+    /// as `@Query` da interface e é o que fazia o app parecer travado.
+    private static let saveEvery = 4
+    /// Teto de fontes consultadas por obra. A aba Novidades só mostra o idioma preferido da obra;
+    /// consultar todas as fontes/idiomas multiplicava as requisições sem mudar o resultado.
+    nonisolated private static let maxRefsPerWork = 4
     private let defaults = UserDefaults.standard
+    private var cancelRequested = false
 
     private init() {
         errors = (defaults.data(forKey: "library_update_errors")).flatMap { try? JSONDecoder().decode([UpdateError].self, from: $0) } ?? []
@@ -99,6 +110,11 @@ final class LibraryUpdater {
         }
     }
 
+    /// Interrompe a atualização em andamento (o botão "Parar" da barra de progresso).
+    func cancel() {
+        cancelRequested = true
+    }
+
     /// Atualiza a biblioteca (ou uma categoria, ou obras específicas). Devolve quantos capítulos novos achou.
     @discardableResult
     func update(categoryId: String?, context: ModelContext, mangaIds: Set<String>? = nil, automatic: Bool = false) async -> Int {
@@ -121,69 +137,113 @@ final class LibraryUpdater {
         list.sort { (perSource[$0.sourceId] ?? 0, $1.title) > (perSource[$1.sourceId] ?? 0, $0.title) }
 
         isRunning = true
+        cancelRequested = false
         progress = 0
         total = list.count
         if mangaIds == nil { errors = [] } else { errors.removeAll { mangaIds?.contains($0.mangaId) == true } }
         let now = Date()
+        let snapshots = list.map(UpdateSnapshot.init(manga:))
+        let mangaById = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var newByTitle: [(String, Int)] = []
         var newChapters: [String: [SourceChapterItem]] = [:]
+        var processed = 0
 
-        await withTaskGroup(of: Void.self) { group in
-            var pending = list.makeIterator()
-            func next() -> Manga? { pending.next() }
+        var iterator = snapshots.makeIterator()
+        await withTaskGroup(of: FetchedWork?.self) { group in
             for _ in 0..<Self.maxConcurrentWorks {
-                guard let manga = next() else { break }
-                group.addTask { @MainActor in
-                    if let result = await self.updateOne(manga, context: context, now: now, refreshMetadata: settings.refreshMetadata) {
-                        newByTitle.append((manga.title, result.count))
-                        newChapters[manga.id] = result
+                guard let snapshot = iterator.next() else { break }
+                group.addTask { await Self.fetch(snapshot) }
+            }
+            while let fetched = await group.next() {
+                if cancelRequested || Task.isCancelled {
+                    group.cancelAll()
+                    break
+                }
+                if let fetched, let applied = apply(
+                    fetched,
+                    mangaById: mangaById,
+                    context: context,
+                    now: now,
+                    refreshMetadata: settings.refreshMetadata
+                ) {
+                    // Só entra no aviso a obra que realmente ganhou capítulo novo.
+                    if applied.count > 0 {
+                        newByTitle.append((fetched.snapshot.title, applied.count))
+                        newChapters[fetched.snapshot.id] = applied.chapters
                     }
                 }
-            }
-            while await group.next() != nil {
-                if Task.isCancelled { group.cancelAll(); break }
-                if let manga = next() {
-                    group.addTask { @MainActor in
-                        if let result = await self.updateOne(manga, context: context, now: now, refreshMetadata: settings.refreshMetadata) {
-                            newByTitle.append((manga.title, result.count))
-                            newChapters[manga.id] = result
-                        }
-                    }
+                processed += 1
+                progress = processed
+                if processed % Self.saveEvery == 0 {
+                    try? context.save()
+                    // Deixa a interface respirar entre um lote e outro.
+                    await Task.yield()
+                }
+                if let snapshot = iterator.next() {
+                    group.addTask { await Self.fetch(snapshot) }
                 }
             }
         }
 
         try? context.save()
+        isRunning = false
+        let newCount = newByTitle.reduce(0) { $0 + $1.1 }
+
+        guard !cancelRequested && !Task.isCancelled else {
+            lastNewCount = 0
+            return 0
+        }
+
         for manga in list {
             if let new = newChapters[manga.id] { AutoDownloader.downloadNewChapters(new, manga: manga) }
         }
         lastRun = now
         defaults.set(now, forKey: "library_update_last_run")
         defaults.set(try? JSONEncoder().encode(errors), forKey: "library_update_errors")
-        let newCount = newByTitle.reduce(0) { $0 + $1.1 }
         lastNewCount = newCount
-        isRunning = false
 
-        if newCount > 0 {
-            if settings.notify { UpdateNotifier.notify(newChapters: newCount, titles: newByTitle.map(\.0)) }
+        if newCount > 0, settings.notify {
+            await UpdateNotifier.notify(newChapters: newCount, titles: newByTitle.map(\.0))
         }
         return newCount
     }
 
-    /// Atualiza uma obra. Devolve os capítulos novos (vazio se nada mudou) ou nil se falhou.
-    private func updateOne(_ manga: Manga, context: ModelContext, now: Date, refreshMetadata: Bool) async -> [SourceChapterItem]? {
-        defer { progress += 1 }
-        let loader = WorkLoader(work: UnifiedWork(libraryManga: manga), filter: Preferences.languageFilter, lookupOtherLanguages: false)
-        await loader.load()
-        let state = loader.state
+    private struct AppliedWork {
+        let chapters: [SourceChapterItem]
+        var count: Int { chapters.count }
+    }
+
+    /// Grava uma obra já carregada. Chamado na MainActor, uma obra por vez.
+    private func apply(
+        _ fetched: FetchedWork,
+        mangaById: [String: Manga],
+        context: ModelContext,
+        now: Date,
+        refreshMetadata: Bool
+    ) -> AppliedWork? {
+        guard let manga = mangaById[fetched.snapshot.id] else { return nil }
+        let state = fetched.state
         guard !state.chapters.isEmpty else {
-            errors.append(UpdateError(mangaId: manga.id, title: manga.title, message: state.failures.first ?? "Nenhum capítulo encontrado"))
+            errors.append(UpdateError(
+                mangaId: manga.id,
+                title: manga.title,
+                message: state.failures.first ?? "Nenhum capítulo encontrado"
+            ))
             return nil
         }
-        let excluded = Set(manga.excludedScanlators)
+        let excluded = fetched.snapshot.excludedScanlators
         let visible = state.chapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
-        let byLanguage = SourceAggregator.shared.chaptersByLanguage(visible, preferredSourceId: manga.preferredSourceId)
-        ChapterStore.sync(byLanguage, manga: manga, context: context, now: now)
+        let byLanguage = SourceAggregator.shared.chaptersByLanguage(
+            visible,
+            preferredSourceId: fetched.snapshot.preferredSourceId
+        )
+        let newIds = ChapterStore.sync(
+            byLanguage,
+            manga: manga,
+            context: context,
+            now: now,
+            save: false
+        )
 
         if refreshMetadata, let detail = state.mergedDetail(filter: Preferences.languageFilter) {
             if let desc = detail.description, !desc.isEmpty { manga.desc = desc }
@@ -191,12 +251,64 @@ final class LibraryUpdater {
             if !detail.genres.isEmpty { manga.genres = detail.genres }
             if let cover = state.work.coverUrl ?? detail.coverUrl, manga.customCoverPath == nil { manga.coverUrl = cover }
         }
-        let language = manga.preferredLanguage ?? byLanguage.keys.first
-        let records = ChapterStore.records(mangaId: manga.id, context: context)
-        let newIds = Set(records.filter { $0.dateFetch == now && ($0.language ?? "all") == (language ?? "all") }.map(\.id))
-        return (byLanguage[language ?? "all"] ?? []).filter {
+
+        let language = Self.language(for: manga, in: byLanguage)
+        let chapters = (byLanguage[language] ?? []).filter {
             newIds.contains(Chapter.storageId(mangaId: manga.id, sourceId: $0.sourceId, remoteUrl: $0.remoteUrl))
         }
+        return AppliedWork(chapters: chapters)
+    }
+
+    /// Idioma que a aba Novidades usa para esta obra: o preferido, depois o do filtro de idioma,
+    /// depois o que tem mais capítulos. Compara pela raiz do código ("pt-br" = "pt-BR").
+    private static func language(for manga: Manga, in byLanguage: [String: [SourceChapterItem]]) -> String {
+        func match(_ code: String) -> String? {
+            byLanguage.keys.first { LanguageCode.base($0) == LanguageCode.base(code) }
+        }
+        if let preferred = manga.preferredLanguage, let key = match(preferred) { return key }
+        for candidate in Preferences.languageFilter.preferredLanguages {
+            if let key = match(candidate) { return key }
+        }
+        return byLanguage.max { $0.value.count < $1.value.count }?.key ?? "all"
+    }
+
+    // MARK: - Rede fora da MainActor
+
+    private struct UpdateSnapshot: Sendable {
+        let id: String
+        let title: String
+        let work: UnifiedWork
+        let preferredLanguage: String?
+        let preferredSourceId: String?
+        let excludedScanlators: Set<String>
+
+        @MainActor
+        init(manga: Manga) {
+            id = manga.id
+            title = manga.title
+            work = UnifiedWork(libraryManga: manga)
+            preferredLanguage = manga.preferredLanguage
+            preferredSourceId = manga.preferredSourceId
+            excludedScanlators = Set(manga.excludedScanlators)
+        }
+    }
+
+    private struct FetchedWork: Sendable {
+        let snapshot: UpdateSnapshot
+        let state: WorkLoadState
+    }
+
+    private nonisolated static func fetch(_ snapshot: UpdateSnapshot) async -> FetchedWork? {
+        guard !Task.isCancelled else { return nil }
+        let loader = WorkLoader(
+            work: snapshot.work,
+            filter: Preferences.languageFilter,
+            lookupOtherLanguages: false,
+            preferredLanguage: snapshot.preferredLanguage,
+            maxRefs: maxRefsPerWork
+        )
+        await loader.load()
+        return FetchedWork(snapshot: snapshot, state: loader.state)
     }
 }
 
@@ -204,19 +316,59 @@ final class LibraryUpdater {
 enum UpdateNotifier {
     static let categoryId = "library-update"
 
+    /// Pede a permissão na primeira vez; depois devolve o estado atual.
+    /// Antes só era pedida quando a pessoa tocava em "Atualizar" — quem só usava a atualização
+    /// automática nunca via um aviso.
+    @discardableResult
+    static func ensurePermission() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .denied:
+            return false
+        case .notDetermined:
+            return await requestPermission()
+        @unknown default:
+            return false
+        }
+    }
+
     static func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
     }
 
-    static func notify(newChapters: Int, titles: [String]) {
+    static func notify(newChapters: Int, titles: [String]) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized
+            || settings.authorizationStatus == .provisional
+            || settings.authorizationStatus == .ephemeral else { return }
+
         let content = UNMutableNotificationContent()
         let works = titles.count
         content.title = newChapters == 1 ? "1 capítulo novo" : "\(newChapters) capítulos novos"
         content.body = works == 1 ? titles[0] : "Em \(works) obras: " + titles.prefix(4).joined(separator: ", ") + (works > 4 ? "…" : "")
         content.sound = .default
+        content.badge = NSNumber(value: newChapters)
         content.categoryIdentifier = categoryId
-        let request = UNNotificationRequest(identifier: "library-update-\(Date().timeIntervalSince1970)", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        content.userInfo = ["tab": "updates"]
+        let request = UNNotificationRequest(
+            identifier: "library-update-\(Date().timeIntervalSince1970)",
+            content: content,
+            trigger: nil
+        )
+        try? await center.add(request)
+    }
+
+    /// A bolinha com o número de novidades some quando a pessoa abre a aba.
+    static func clearBadge() {
+        UNUserNotificationCenter.current().setBadgeCount(0)
+    }
+
+    static func setBadge(_ count: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(max(0, count))
     }
 }
 

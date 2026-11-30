@@ -8,6 +8,8 @@ public struct RootView: View {
     @State private var showStoreResetAlert: Bool
     @State private var navigation = AppNavigation.shared
     @State private var appSettings = AppSettings.shared
+    /// Contado só quando os dados mudam, e não a cada redesenho da tela.
+    @State private var updatesBadge = 0
     @Query private var recentChapters: [Chapter]
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
 
@@ -18,11 +20,21 @@ public struct RootView: View {
     }
 
     /// Capítulos novos e não lidos desde a última vez que a aba Novidades foi aberta.
-    private var updatesBadge: Int {
+    private var updatesBadgeCount: Int {
         let lastViewed = navigation.updatesLastViewed
         return UpdatesFeed.items(records: recentChapters, favorites: favorites)
             .filter { !$0.isRead && $0.date > lastViewed }
             .count
+    }
+
+    private struct BadgeInputs: Equatable {
+        let records: Int
+        let favorites: Int
+        let lastViewed: Date
+    }
+
+    private var badgeInputs: BadgeInputs {
+        BadgeInputs(records: recentChapters.count, favorites: favorites.count, lastViewed: navigation.updatesLastViewed)
     }
 
     public var body: some View {
@@ -64,6 +76,10 @@ public struct RootView: View {
             OnboardingView()
         }
         .onOpenURL { AppLinks.open($0) }
+        .task(id: badgeInputs) {
+            updatesBadge = updatesBadgeCount
+            UpdateNotifier.setBadge(updatesBadge)
+        }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return }
             navigation.tab = .library

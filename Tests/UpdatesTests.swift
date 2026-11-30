@@ -70,4 +70,58 @@ struct UpdatesTests {
 
         #expect(items.map(\.chapter.remoteUrl) == ["/allowed"])
     }
+
+    /// A atualização da biblioteca consulta só as fontes do idioma preferido da obra.
+    /// Consultar todas as fontes e idiomas era o que deixava a atualização lenta.
+    @Test func libraryUpdateLimitsRefsToPreferredLanguage() throws {
+        let pt = WorkSourceRef(sourceId: "md", sourceName: "MangaDex", remoteUrl: "/pt", title: "A", coverUrl: nil, languages: ["pt-br"])
+        let en = WorkSourceRef(sourceId: "ck", sourceName: "Comick", remoteUrl: "/en", title: "A", coverUrl: nil, languages: ["en"])
+        let es = WorkSourceRef(sourceId: "es", sourceName: "Fonte ES", remoteUrl: "/es", title: "A", coverUrl: nil, languages: ["es"])
+        let work = try #require(UnifiedWork(id: "a", title: "A", coverUrl: nil, refs: [en, es, pt]))
+
+        let preferred = WorkLoader.refsToLoad(work: work, filter: .all, preferredLanguage: "pt-br", maxRefs: 4)
+        #expect(preferred.map(\.remoteUrl) == ["/pt"])
+
+        let capped = WorkLoader.refsToLoad(work: work, filter: .all, preferredLanguage: nil, maxRefs: 2)
+        #expect(capped.count == 2)
+
+        let all = WorkLoader.refsToLoad(work: work, filter: .all, preferredLanguage: nil, maxRefs: nil)
+        #expect(Set(all.map(\.remoteUrl)) == ["/pt", "/en", "/es"])
+    }
+
+    /// `ChapterStore.sync` devolve só os capítulos que chegaram agora: é isso que vira aviso.
+    /// A primeira lista da obra não conta como novidade.
+    @Test func syncReportsOnlyChaptersThatArrivedAfterTheFirstList() throws {
+        let context = try makeContext()
+        let manga = Manga(sourceId: "s", remoteUrl: "/a", title: "A", isFavorite: true)
+        manga.favoriteAt = Date(timeIntervalSinceNow: -30 * 86_400)
+        context.insert(manga)
+
+        func item(_ number: Int) -> SourceChapterItem {
+            SourceChapterItem(
+                remoteUrl: "/\(number)",
+                name: "\(number)",
+                chapterNumber: Double(number),
+                orderIndex: number,
+                language: "pt-br",
+                sourceId: "s",
+                mangaRemoteUrl: "/a"
+            )
+        }
+
+        let first = ChapterStore.sync(["pt-br": [item(1)]], manga: manga, context: context)
+        #expect(first.isEmpty)
+
+        let second = ChapterStore.sync(["pt-br": [item(1), item(2)]], manga: manga, context: context)
+        #expect(second.count == 1)
+        let inserted = try context.fetch(FetchDescriptor<Chapter>()).filter { second.contains($0.id) }
+        #expect(inserted.map(\.name) == ["2"])
+        #expect(inserted.allSatisfy { chapter in
+            guard let date = chapter.dateFetch, let favorite = manga.favoriteAt else { return false }
+            return date > favorite
+        })
+
+        let third = ChapterStore.sync(["pt-br": [item(1), item(2)]], manga: manga, context: context)
+        #expect(third.isEmpty)
+    }
 }

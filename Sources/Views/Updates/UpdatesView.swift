@@ -1,5 +1,7 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
+import UIKit
 
 struct UpdatesView: View {
     @Environment(\.modelContext) private var modelContext
@@ -119,7 +121,11 @@ struct UpdatesView: View {
             .fullScreenCover(item: $readingTarget) { target in
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
             }
-            .onAppear { AppNavigation.shared.updatesLastViewed = Date() }
+            .onAppear {
+                AppNavigation.shared.updatesLastViewed = Date()
+                UpdateNotifier.clearBadge()
+            }
+            .task { await model.prepare(context: modelContext) }
             .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.downloadsChanged() }
         }
     }
@@ -254,7 +260,9 @@ struct UpdateErrorsView: View {
 
 /// Ajustes de atualização da biblioteca.
 struct UpdateSettingsView: View {
+    @Environment(\.modelContext) private var modelContext
     @State private var settings = UpdateSettings.shared
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
     var body: some View {
@@ -271,10 +279,36 @@ struct UpdateSettingsView: View {
                 Toggle("Só no Wi‑Fi", isOn: $settings.onlyOnWifi)
                 Toggle("Notificar capítulos novos", isOn: $settings.notify)
                     .onChange(of: settings.notify) { _, on in
-                        if on { Task { _ = await UpdateNotifier.requestPermission() } }
+                        guard on else { return }
+                        Task {
+                            _ = await UpdateNotifier.ensurePermission()
+                            await refreshNotificationStatus()
+                        }
                     }
+                if settings.notify && notificationStatus == .denied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        Label("Notificações bloqueadas — abrir Ajustes", systemImage: "exclamationmark.triangle")
+                    }
+                } else if settings.notify && notificationStatus == .notDetermined {
+                    Button("Ativar notificações") {
+                        Task {
+                            _ = await UpdateNotifier.ensurePermission()
+                            await refreshNotificationStatus()
+                        }
+                    }
+                }
+                Button {
+                    Task { await LibraryUpdater.shared.update(categoryId: nil, context: modelContext) }
+                } label: {
+                    Label("Verificar novidades agora", systemImage: "arrow.clockwise")
+                }
+                .disabled(LibraryUpdater.shared.isRunning)
             } footer: {
-                Text("Se o iOS atrasar, roda ao abrir o app.")
+                Text("Se o iOS atrasar, roda ao abrir o app. As notificações mostram os capítulos novos das obras da biblioteca.")
             }
             Section("Pular obras") {
                 Toggle("Completas", isOn: $settings.skipCompleted)
@@ -298,6 +332,11 @@ struct UpdateSettingsView: View {
         }
         .themedList()
         .navigationTitle("Atualizações")
+        .task { await refreshNotificationStatus() }
+    }
+
+    private func refreshNotificationStatus() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private func categoryRow(_ name: String, id: String) -> some View {

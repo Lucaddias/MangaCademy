@@ -111,10 +111,22 @@ enum ChapterStore {
     /// Capítulos que entram pela primeira vez ganham `dateFetch = now`, o que os torna novidades
     /// (`dateFetch > favoriteAt`). Não são novidade: a primeira lista salva da obra e um capítulo
     /// cujo número já existia no mesmo idioma vindo de outra fonte.
-    static func sync(_ chaptersByLanguage: [String: [SourceChapterItem]], manga: Manga, context: ModelContext, now: Date = Date()) {
+    /// - Returns: os IDs dos registros que entraram agora como novidade. O chamador usa isso para
+    ///   avisar sem precisar reler o banco.
+    /// - Parameter save: quando `false`, a atualização em lote salva o contexto de tempos em
+    ///   tempos, em vez de gravar (e acordar as `@Query`) uma vez por obra.
+    @discardableResult
+    static func sync(
+        _ chaptersByLanguage: [String: [SourceChapterItem]],
+        manga: Manga,
+        context: ModelContext,
+        now: Date = Date(),
+        save: Bool = true
+    ) -> Set<String> {
         let existing = records(mangaId: manga.id, context: context)
         var byId = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var knownKeys = Set(existing.map(progressKey))
+        var newIds = Set<String>()
         let isFirstSync = !existing.contains { $0.dateFetch != nil }
         let baseline = min(manga.favoriteAt ?? now, now)
 
@@ -146,9 +158,12 @@ enum ChapterStore {
                         language: item.language,
                         mangaRemoteUrl: item.mangaRemoteUrl
                     )
-                    record.dateFetch = isFirstSync || knownKeys.contains(key) ? baseline : now
+                    let isNew = !isFirstSync && !knownKeys.contains(key)
+                    record.dateFetch = isNew ? now : baseline
                     context.insert(record)
+                    record.manga = manga
                     byId[id] = record
+                    if isNew { newIds.insert(id) }
                 }
                 if record.manga == nil { record.manga = manga }
                 knownKeys.insert(key)
@@ -157,9 +172,10 @@ enum ChapterStore {
         let allRecords = Array(byId.values)
         refreshUnreadCount(manga: manga, records: allRecords)
         refreshStats(manga: manga, records: allRecords, now: now)
-        if context.hasChanges {
+        if save, context.hasChanges {
             try? context.save()
         }
+        return newIds
     }
 
     /// Números usados para ordenar a biblioteca e prever o próximo capítulo.

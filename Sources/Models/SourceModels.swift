@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SourceMangaItem: Identifiable, Hashable {
+public struct SourceMangaItem: Identifiable, Hashable, Sendable {
     public let id: String
     public let sourceId: String
     public let remoteUrl: String
@@ -60,7 +60,7 @@ public struct SourceMangaPage {
     public static let empty = SourceMangaPage(items: [], hasNextPage: false)
 }
 
-public struct SourceMangaDetail {
+public struct SourceMangaDetail: Sendable {
     public let remoteUrl: String
     public let title: String
     public let author: String?
@@ -94,7 +94,7 @@ public struct SourceMangaDetail {
     }
 }
 
-public struct SourceChapterItem: Identifiable, Hashable {
+public struct SourceChapterItem: Identifiable, Hashable, Sendable {
     public var id: String { "\(sourceId):\(remoteUrl)" }
     public let remoteUrl: String
     public let name: String
@@ -131,7 +131,7 @@ public struct SourceChapterItem: Identifiable, Hashable {
     }
 }
 
-public struct SourcePageItem: Identifiable, Hashable {
+public struct SourcePageItem: Identifiable, Hashable, Sendable {
     public let id: Int
     public let pageNumber: Int
     public let imageUrl: String

@@ -337,6 +337,16 @@ struct UpdateProgressBar: View {
             Text("\(updater.progress)/\(updater.total)")
                 .textRole(.caption)
                 .monospacedDigit()
+            if updater.isRunning {
+                Button {
+                    updater.cancel()
+                } label: {
+                    Image(systemName: "stop.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.inkSecondary)
+                .accessibilityLabel("Parar atualização")
+            }
         }
         .padding(.horizontal, Theme.Space.margin)
         .accessibilityElement(children: .ignore)

@@ -25,7 +25,8 @@ enum UpdatesFeed {
         for record in records {
             guard let date = record.dateFetch, let manga = byId[record.mangaId],
                   date > (manga.favoriteAt ?? .distantPast).addingTimeInterval(1) else { continue }
-            if let language = manga.preferredLanguage, (record.language ?? "all") != language { continue }
+            if let language = manga.preferredLanguage,
+               LanguageCode.base(record.language ?? "all") != LanguageCode.base(language) { continue }
             let key = "\(manga.id)|\(ChapterStore.progressKey(record))"
             let item = ChapterStore.item(from: record)
             if ScanlatorFilter.isExcluded(item, excluded: excludedByMangaId[manga.id] ?? []) { continue }

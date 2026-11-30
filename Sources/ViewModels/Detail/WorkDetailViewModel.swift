@@ -107,7 +107,9 @@ final class WorkDetailViewModel {
         regroup()
 
         let loader = WorkLoader(work: work, filter: filter)
-        loader.onUpdate = { [weak self] loader in self?.apply(loader) }
+        loader.onUpdate = { [weak self] state, pendingSources in
+            self?.apply(state: state, pendingSources: pendingSources)
+        }
         await loader.load()
     }
 
@@ -138,10 +140,6 @@ final class WorkDetailViewModel {
         guard let cover = ref.coverUrl else { return }
         work.coverUrl = cover
         work.coverSourceId = ref.sourceId
-    }
-
-    private func apply(_ loader: WorkLoader) {
-        apply(state: loader.state, pendingSources: loader.pendingSources)
     }
 
     func apply(state: WorkLoadState, pendingSources: Int) {
@@ -278,6 +276,9 @@ final class WorkDetailViewModel {
         let ask = LibraryActions.applyDefaultCategory(to: manga, categories: categories)
         try? context.save()
         saveChapterList(of: manga, context: context)
+        if UpdateSettings.shared.notify {
+            Task { _ = await UpdateNotifier.ensurePermission() }
+        }
         return ask ? manga : nil
     }
 

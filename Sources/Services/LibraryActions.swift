@@ -42,6 +42,11 @@ enum LibraryActions {
         // "Perguntar" não cabe num toque longo: fica sem categoria.
         _ = applyDefaultCategory(to: manga, categories: categories)
         try? context.save()
+        // Momento natural para pedir o aviso de capítulos novos: a pessoa acabou de acompanhar
+        // uma obra. Antes a permissão só era pedida ao tocar em "Atualizar".
+        if UpdateSettings.shared.notify {
+            Task { _ = await UpdateNotifier.ensurePermission() }
+        }
         let mangaId = manga.id
         Task { @MainActor in
             await LibraryUpdater.shared.update(categoryId: nil, context: context, mangaIds: [mangaId])

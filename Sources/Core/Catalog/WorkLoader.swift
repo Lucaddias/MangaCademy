@@ -3,7 +3,7 @@ import Foundation
 /// O que já se sabe de uma obra unificada depois de carregar parte (ou todas) as suas fontes.
 /// Só dados, sem rede: o `WorkLoader` alimenta, e o detalhe, a atualização da biblioteca e os
 /// downloads leem.
-public struct WorkLoadState {
+public struct WorkLoadState: Sendable {
     public private(set) var work: UnifiedWork
     /// Capítulos de todas as fontes, já com fonte, obra e idioma preenchidos.
     public private(set) var chapters: [SourceChapterItem] = []
@@ -113,87 +113,212 @@ public struct WorkLoadState {
 }
 
 /// Carrega uma obra unificada em todas as fontes onde ela existe (sem UI).
-/// Usado pelo detalhe da obra e, nas próximas fases, pela atualização da biblioteca e pelos downloads.
-@MainActor
+///
+/// Não é preso à MainActor: a rede e o parsing rodam fora da thread principal, e o estado só é
+/// mesclado pela própria tarefa que chamou `load()`. A interface recebe um instantâneo imutável
+/// pelo `onUpdate`, já na MainActor.
 public final class WorkLoader {
     public private(set) var state: WorkLoadState
     /// Fontes sendo consultadas agora.
     public private(set) var pendingSources = 0
-    /// Chamado a cada fonte que começa, responde ou falha.
-    public var onUpdate: ((WorkLoader) -> Void)?
+    /// Chamado após cada fonte responder ou falhar, na MainActor.
+    public var onUpdate: (@MainActor (WorkLoadState, Int) -> Void)?
 
     private let filter: LanguageFilter
     /// Procura a obra também no MangaDex e no ComicK (desligado na atualização da biblioteca).
     private let lookupOtherLanguages: Bool
+    /// Limita a consulta às fontes deste idioma (nil = todas).
+    private let preferredLanguage: String?
+    /// Teto de fontes consultadas por obra (nil = todas).
+    private let maxRefs: Int?
     private var loadedRefIds = Set<String>()
     private static let maxConcurrentSources = 6
 
-    public init(work: UnifiedWork, filter: LanguageFilter, lookupOtherLanguages: Bool = true) {
+    public init(
+        work: UnifiedWork,
+        filter: LanguageFilter,
+        lookupOtherLanguages: Bool = true,
+        preferredLanguage: String? = nil,
+        maxRefs: Int? = nil
+    ) {
         self.state = WorkLoadState(work: work)
         self.filter = filter
         self.lookupOtherLanguages = lookupOtherLanguages
+        self.preferredLanguage = preferredLanguage
+        self.maxRefs = maxRefs
     }
 
-    /// Consulta todas as fontes da obra (as do idioma do filtro primeiro, no máximo 6 ao mesmo
-    /// tempo) e procura a mesma obra no MangaDex e no ComicK para listar mais idiomas.
-    public func load() async {
-        let refs = state.work.refs.sorted { a, b in
-            let la = SourceManager.shared.getSource(id: a.sourceId)?.language ?? "all"
-            let lb = SourceManager.shared.getSource(id: b.sourceId)?.language ?? "all"
-            return (filter.matches(la) ? 0 : 1) < (filter.matches(lb) ? 0 : 1)
+    /// Fontes que esta carga vai consultar, na ordem de prioridade.
+    ///
+    /// Na atualização da biblioteca passamos o idioma preferido da obra e um teto de fontes:
+    /// consultar todas as fontes/idiomas de cada obra é o que deixava a atualização lenta.
+    static func refsToLoad(
+        work: UnifiedWork,
+        filter: LanguageFilter,
+        preferredLanguage: String?,
+        maxRefs: Int?
+    ) -> [WorkSourceRef] {
+        func matchesPreferred(_ ref: WorkSourceRef) -> Bool {
+            guard let preferredLanguage else { return false }
+            return ref.languages.contains { language in
+                language == "all" || LanguageCode.base(language) == LanguageCode.base(preferredLanguage)
+            }
         }
-        await withTaskGroup(of: Void.self) { group in
-            var pending = refs.makeIterator()
+        func rank(_ ref: WorkSourceRef) -> Int {
+            if matchesPreferred(ref) { return 0 }
+            let language = SourceManager.shared.getSource(id: ref.sourceId)?.language ?? "all"
+            return filter.matches(language) ? 1 : 2
+        }
+        let sorted = work.refs.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            return ra == rb ? a.sourceName < b.sourceName : ra < rb
+        }
+        var refs = sorted
+        if let preferredLanguage {
+            let matching = sorted.filter { matchesPreferred($0) }
+            if !matching.isEmpty { refs = matching }
+        }
+        if let maxRefs { refs = Array(refs.prefix(maxRefs)) }
+        return refs
+    }
+
+    /// Consulta as fontes da obra (as do idioma preferido primeiro, no máximo 6 ao mesmo tempo)
+    /// e procura a mesma obra no MangaDex e no ComicK para listar mais idiomas.
+    public func load() async {
+        let existingRefs = state.work.refs
+        let titleKeys = state.work.titleKeys
+        let titles = [state.work.title] + existingRefs.map(\.title)
+        let refs = Self.refsToLoad(
+            work: state.work,
+            filter: filter,
+            preferredLanguage: preferredLanguage,
+            maxRefs: maxRefs
+        )
+        var pending = refs.makeIterator()
+
+        await withTaskGroup(of: SourceOutcome.self) { group in
             if lookupOtherLanguages {
-                group.addTask { await self.lookupMultiLanguage(sourceId: "mangadex") }
-                group.addTask { await self.lookupMultiLanguage(sourceId: "comick") }
+                for sourceId in ["mangadex", "comick"]
+                where !existingRefs.contains(where: { $0.sourceId == sourceId }) {
+                    pendingSources += 1
+                    group.addTask {
+                        await Self.lookupMultiLanguage(sourceId: sourceId, titles: titles, titleKeys: titleKeys)
+                    }
+                }
             }
             for _ in 0..<Self.maxConcurrentSources {
-                guard let ref = pending.next() else { break }
-                group.addTask { await self.loadRef(ref) }
+                guard let ref = pending.next(), loadedRefIds.insert(ref.id).inserted else { break }
+                pendingSources += 1
+                group.addTask { await Self.fetch(ref) }
             }
-            while await group.next() != nil {
-                if let ref = pending.next() {
-                    group.addTask { await self.loadRef(ref) }
+            await publish()
+
+            while let outcome = await group.next() {
+                pendingSources = max(0, pendingSources - 1)
+                apply(outcome)
+                await publish()
+                if Task.isCancelled {
+                    group.cancelAll()
+                    break
+                }
+                if let ref = pending.next(), loadedRefIds.insert(ref.id).inserted {
+                    pendingSources += 1
+                    group.addTask { await Self.fetch(ref) }
                 }
             }
         }
+        await publish()
     }
 
-    private func loadRef(_ ref: WorkSourceRef) async {
-        guard loadedRefIds.insert(ref.id).inserted else { return }
-        guard let source = SourceManager.shared.getSource(id: ref.sourceId) else {
-            state.addFailure("\(ref.sourceName): fonte indisponível")
-            onUpdate?(self)
+    // MARK: - Mesclagem (só na tarefa que chamou `load()`)
+
+    private func apply(_ outcome: SourceOutcome) {
+        guard let ref = outcome.ref else {
+            if let failure = outcome.failure { state.addFailure(failure) }
             return
         }
-        pendingSources += 1
-        onUpdate?(self)
+        if let detail = outcome.detail {
+            state.merge(ref: ref, altTitles: outcome.altTitles)
+            state.add(
+                ref: ref,
+                sourceLanguage: outcome.sourceLanguage,
+                detail: detail,
+                chapters: outcome.chapters
+            )
+        } else {
+            if outcome.blocked { state.addBlocked(ref) }
+            if let failure = outcome.failure { state.addFailure(failure) }
+        }
+    }
+
+    private func publish() async {
+        guard let onUpdate else { return }
+        await onUpdate(state, pendingSources)
+    }
+
+    // MARK: - Rede (fora da MainActor)
+
+    private struct SourceOutcome: Sendable {
+        let ref: WorkSourceRef?
+        let sourceLanguage: String
+        let detail: SourceMangaDetail?
+        let chapters: [SourceChapterItem]
+        let altTitles: [String]
+        let failure: String?
+        let blocked: Bool
+    }
+
+    private static func fetch(_ ref: WorkSourceRef) async -> SourceOutcome {
+        guard let source = SourceManager.shared.getSource(id: ref.sourceId) else {
+            return SourceOutcome(
+                ref: ref,
+                sourceLanguage: "all",
+                detail: nil,
+                chapters: [],
+                altTitles: [],
+                failure: "\(ref.sourceName): fonte indisponível",
+                blocked: false
+            )
+        }
         do {
             let (detail, chapters) = try await source.fetchDetails(remoteUrl: ref.remoteUrl)
-            state.add(ref: ref, sourceLanguage: source.language, detail: detail, chapters: chapters)
+            return SourceOutcome(
+                ref: ref,
+                sourceLanguage: source.language,
+                detail: detail,
+                chapters: chapters,
+                altTitles: detail.altTitles,
+                failure: nil,
+                blocked: false
+            )
         } catch {
-            if case HTTPError.blocked = error { state.addBlocked(ref) }
-            state.addFailure("\(ref.sourceName): \(error.localizedDescription)")
+            return SourceOutcome(
+                ref: ref,
+                sourceLanguage: source.language,
+                detail: nil,
+                chapters: [],
+                altTitles: [],
+                failure: "\(ref.sourceName): \(error.localizedDescription)",
+                blocked: isBlocked(error)
+            )
         }
-        pendingSources -= 1
-        onUpdate?(self)
     }
 
     /// Busca a obra pelo título numa fonte multi-idioma e só aceita se algum título coincidir.
-    private func lookupMultiLanguage(sourceId: String) async {
-        guard !state.work.refs.contains(where: { $0.sourceId == sourceId }),
-              let source = SourceManager.shared.getSource(id: sourceId) else { return }
-        pendingSources += 1
-        onUpdate?(self)
-        defer {
-            pendingSources -= 1
-            onUpdate?(self)
+    private static func lookupMultiLanguage(
+        sourceId: String,
+        titles: [String],
+        titleKeys: Set<String>
+    ) async -> SourceOutcome {
+        guard let source = SourceManager.shared.getSource(id: sourceId) else {
+            return SourceOutcome(
+                ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
+                altTitles: [], failure: nil, blocked: false
+            )
         }
-        let candidates = [state.work.title] + state.work.refs.map(\.title)
         var seenQueries = Set<String>()
         var searchFailure: Error?
-        for query in candidates where seenQueries.insert(TitleKey.normalize(query)).inserted {
+        for query in titles where seenQueries.insert(TitleKey.normalize(query)).inserted {
             guard query.count >= 3 else { continue }
             let page: SourceMangaPage
             do {
@@ -203,7 +328,9 @@ public final class WorkLoader {
                 if seenQueries.count >= 2 { break }
                 continue
             }
-            if let match = page.items.first(where: { !TitleKey.keys(for: [$0.title] + $0.altTitles).isDisjoint(with: state.work.titleKeys) }) {
+            if let match = page.items.first(where: {
+                !TitleKey.keys(for: [$0.title] + $0.altTitles).isDisjoint(with: titleKeys)
+            }) {
                 let ref = WorkSourceRef(
                     sourceId: match.sourceId,
                     sourceName: source.name,
@@ -212,14 +339,47 @@ public final class WorkLoader {
                     coverUrl: match.coverUrl,
                     languages: match.languages
                 )
-                state.merge(ref: ref, altTitles: match.altTitles)
-                await loadRef(ref)
-                return
+                do {
+                    let (detail, chapters) = try await source.fetchDetails(remoteUrl: match.remoteUrl)
+                    return SourceOutcome(
+                        ref: ref,
+                        sourceLanguage: source.language,
+                        detail: detail,
+                        chapters: chapters,
+                        altTitles: match.altTitles,
+                        failure: nil,
+                        blocked: false
+                    )
+                } catch {
+                    return SourceOutcome(
+                        ref: ref,
+                        sourceLanguage: source.language,
+                        detail: nil,
+                        chapters: [],
+                        altTitles: [],
+                        failure: "\(source.name): \(error.localizedDescription)",
+                        blocked: isBlocked(error)
+                    )
+                }
             }
             if seenQueries.count >= 2 { break }
         }
         if let searchFailure {
-            state.addFailure("Busca em \(source.name): \(searchFailure.localizedDescription)")
+            return SourceOutcome(
+                ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
+                altTitles: [],
+                failure: "Busca em \(source.name): \(searchFailure.localizedDescription)",
+                blocked: false
+            )
         }
+        return SourceOutcome(
+            ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
+            altTitles: [], failure: nil, blocked: false
+        )
+    }
+
+    private static func isBlocked(_ error: Error) -> Bool {
+        if case HTTPError.blocked = error { return true }
+        return false
     }
 }

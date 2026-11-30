@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import SwiftData
 
@@ -60,7 +61,21 @@ final class UpdatesViewModel {
     }
 
     func runUpdate(context: ModelContext) async {
-        if UpdateSettings.shared.notify { _ = await UpdateNotifier.requestPermission() }
+        if UpdateSettings.shared.notify { _ = await UpdateNotifier.ensurePermission() }
+        await updater.update(categoryId: nil, context: context)
+    }
+
+    /// Primeira carga da aba: mostra na hora o que já está salvo (a lista vem do banco) e, se a
+    /// última checagem já passou do intervalo configurado, busca novidades sem bloquear a tela.
+    /// É o "pré-carregar" da aba, para ela não abrir vazia esperando a próxima atualização.
+    func prepare(context: ModelContext) async {
+        if UpdateSettings.shared.notify {
+            _ = await UpdateNotifier.ensurePermission()
+        }
+        UpdateNotifier.clearBadge()
+        let hours = UpdateSettings.shared.intervalHours
+        guard hours > 0, !updater.isRunning else { return }
+        if let last = updater.lastRun, Date().timeIntervalSince(last) < Double(hours) * 3_600 { return }
         await updater.update(categoryId: nil, context: context)
     }
 }

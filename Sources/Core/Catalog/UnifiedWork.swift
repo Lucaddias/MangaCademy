@@ -1,7 +1,7 @@
 import Foundation
 
 /// Uma ocorrência da obra em uma fonte específica.
-public struct WorkSourceRef: Codable, Hashable, Identifiable {
+public struct WorkSourceRef: Codable, Hashable, Identifiable, Sendable {
     public var id: String { "\(sourceId):\(remoteUrl)" }
     public let sourceId: String
     public let sourceName: String
@@ -21,7 +21,7 @@ public struct WorkSourceRef: Codable, Hashable, Identifiable {
 }
 
 /// Obra unificada: o mesmo título vindo de várias fontes e idiomas aparece uma única vez.
-public struct UnifiedWork: Identifiable, Hashable {
+public struct UnifiedWork: Identifiable, Hashable, Sendable {
     public private(set) var id: String
     public var title: String
     public var coverUrl: String?
