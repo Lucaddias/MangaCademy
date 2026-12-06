@@ -48,13 +48,16 @@ public struct SettingsView: View {
                                 .navigationBarTitleDisplayMode(.inline)
                         }
 
-                        Picker("Idioma preferido", selection: $filterRaw) {
+                        Picker("Idioma preferido", selection: diagnosticBinding($filterRaw, "settings_filter_raw")) {
                             ForEach(LanguageFilter.allCases) { Text($0.title).tag($0.rawValue) }
                         }
+                        .diagnosticControl("settings_filter_raw")
 
-                        Toggle("Mostrar fontes +18", isOn: $showNsfw)
+                        Toggle("Mostrar fontes +18", isOn: diagnosticBinding($showNsfw, "settings_show_nsfw"))
+                        .diagnosticControl("settings_show_nsfw")
 
                         Button {
+                            OperationalDiagnostics.shared.activate("settings_refresh_sources")
                             Task { await repository.refreshLive() }
                         } label: {
                             HStack {
@@ -68,6 +71,7 @@ public struct SettingsView: View {
                                 }
                             }
                         }
+                        .diagnosticControl("settings_refresh_sources")
                         .disabled(repository.isLoading)
                     } header: {
                         Text("Fontes")
@@ -81,21 +85,25 @@ public struct SettingsView: View {
                     Section("Biblioteca") {
                         NavigationLink("Categorias (\(categories.count))") { CategoryManagerView() }
                         NavigationLink("Atualizações") { UpdateSettingsView() }
-                        Picker("Categoria ao adicionar", selection: $librarySettings.defaultCategory) {
+                        Picker("Categoria ao adicionar", selection: diagnosticBinding($librarySettings.defaultCategory, "settings_default_category")) {
                             Text("Padrão").tag("")
                             Text("Perguntar sempre").tag("ask")
                             ForEach(categories) { Text($0.name).tag($0.id) }
                         }
-                        Picker("Deslizar para a direita", selection: $swipeStart) {
+                        .diagnosticControl("settings_default_category")
+                        Picker("Deslizar para a direita", selection: diagnosticBinding($swipeStart, "settings_swipe_start")) {
                             ForEach(ChapterSwipeAction.allCases) { Text($0.title).tag($0.rawValue) }
                         }
-                        Picker("Deslizar para a esquerda", selection: $swipeEnd) {
+                        .diagnosticControl("settings_swipe_start")
+                        Picker("Deslizar para a esquerda", selection: diagnosticBinding($swipeEnd, "settings_swipe_end")) {
                             ForEach(ChapterSwipeAction.allCases) { Text($0.title).tag($0.rawValue) }
                         }
+                        .diagnosticControl("settings_swipe_end")
                     }
 
                     Section {
-                        Toggle("Bloquear obras com tag adulta", isOn: $blockAdult)
+                        Toggle("Bloquear obras com tag adulta", isOn: diagnosticBinding($blockAdult, "settings_block_adult"))
+                        .diagnosticControl("settings_block_adult")
                     } header: {
                         Text("Conteúdo")
                     } footer: {
@@ -103,11 +111,14 @@ public struct SettingsView: View {
                     }
 
                     Section {
-                        Picker("Modo de leitura padrão", selection: $readerSettings.defaultMode) {
+                        Picker("Modo de leitura padrão", selection: diagnosticBinding($readerSettings.defaultMode, "settings_default_mode")) {
                             ForEach(ReadingMode.allCases) { Text($0.title).tag($0) }
                         }
-                        Toggle("Virar página com o volume", isOn: $volumeButtons)
-                        Toggle("Inverter botões de volume", isOn: $invertVolumeButtons)
+                        .diagnosticControl("settings_default_mode")
+                        Toggle("Virar página com o volume", isOn: diagnosticBinding($volumeButtons, "settings_volume_buttons"))
+                        .diagnosticControl("settings_volume_buttons")
+                        Toggle("Inverter botões de volume", isOn: diagnosticBinding($invertVolumeButtons, "settings_invert_volume_buttons"))
+                        .diagnosticControl("settings_invert_volume_buttons")
                             .disabled(!volumeButtons)
                     } header: {
                         Text("Leitor")
@@ -129,6 +140,7 @@ public struct SettingsView: View {
                         NavigationLink("Aparência e segurança") { SecurityAppearanceView() }
                         NavigationLink("Limpeza e avançado") { DataCleanupView() }
                         Button {
+                            OperationalDiagnostics.shared.activate("settings_clear_cache")
                             ImageCache.shared.clearCache()
                             MetadataCache.shared.clear()
                             cacheCleared = true
@@ -143,7 +155,10 @@ public struct SettingsView: View {
                                 }
                             }
                         }
+                        .diagnosticControl("settings_clear_cache")
                     }
+
+                    OperationalDiagnosticsSettings()
 
                     Section("Sobre") {
                         LabeledContent("Versão", value: appVersion)
@@ -162,6 +177,7 @@ public struct SettingsView: View {
             .navigationDestination(for: UnifiedWork.self) { work in
                 MangaDetailView(work: work)
             }
+            .diagnosticScreen("settings")
         }
     }
 }

@@ -27,11 +27,13 @@ final class WorkDetailViewModel {
     var blockedRefs: [WorkSourceRef] = []
 
     private var userPickedLanguage = false
+    private var syncingInitialFavorite = false
     private var filter: LanguageFilter = .all
     private var savedLanguage: String?
     private var localChapters: [SourceChapterItem] = []
     private var remoteChapters: [SourceChapterItem] = []
 
+    var didUserPickLanguage: Bool { userPickedLanguage }
     var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
     var canPersistSelectedLanguage: Bool {
         userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
@@ -98,6 +100,8 @@ final class WorkDetailViewModel {
 
     func load(filter: LanguageFilter, savedLanguage: String?) async {
         guard !hasLoaded else { return }
+        let diagnostics = OperationalDiagnostics.shared
+        let operation = diagnostics.begin("work_chapter_list", screen: "work_detail")
         hasLoaded = true
         self.filter = filter
         if let savedLanguage {
@@ -111,10 +115,16 @@ final class WorkDetailViewModel {
             self?.apply(state: state, pendingSources: pendingSources)
         }
         await loader.load()
+        let result: DiagnosticEvent.Result
+        if Task.isCancelled { result = .abandoned }
+        else if !chapters.isEmpty { result = .success }
+        else { result = failures.isEmpty ? .empty : .failure }
+        diagnostics.end(operation, result)
     }
 
     func reload() async {
         hasLoaded = false
+        syncingInitialFavorite = false
         failures = []
         remoteChapters = []
         loadedSourceCount = 0
@@ -246,6 +256,7 @@ final class WorkDetailViewModel {
         context: ModelContext
     ) -> Manga? {
         let manga: Manga
+        let wasFavorite = existing?.isFavorite == true
         if let existing {
             manga = existing
             existing.isFavorite = true
@@ -274,7 +285,11 @@ final class WorkDetailViewModel {
             manga = newManga
         }
         let ask = LibraryActions.applyDefaultCategory(to: manga, categories: categories)
-        try? context.save()
+        if (try? context.save()) != nil, !wasFavorite {
+            let titles = UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.title) + (detail?.altTitles ?? [])
+            NexusConnection.shared.favorite(true, works: [.init(title: manga.title, alternativeTitles: titles)])
+        }
+        if !wasFavorite { syncingInitialFavorite = true }
         saveChapterList(of: manga, context: context)
         if UpdateSettings.shared.notify {
             Task { _ = await UpdateNotifier.ensurePermission() }
@@ -310,8 +325,9 @@ final class WorkDetailViewModel {
 
     /// Obras da biblioteca guardam a lista de capítulos (base para não lidos e novidades).
     func saveChapterList(of manga: Manga, context: ModelContext) {
-        guard manga.isFavorite, !isLoading, hasRemoteChapters, !chaptersByLanguage.isEmpty else { return }
-        ChapterStore.sync(chaptersByLanguage, manga: manga, context: context)
+        guard manga.isFavorite, syncingInitialFavorite || !isLoading, hasRemoteChapters, !chaptersByLanguage.isEmpty else { return }
+        ChapterStore.sync(chaptersByLanguage, manga: manga, context: context, baselineOnly: syncingInitialFavorite)
+        if !isLoading { syncingInitialFavorite = false }
     }
 
     func setExcluded(_ value: Set<String>, manga: Manga?, context: ModelContext) {

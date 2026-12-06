@@ -41,7 +41,15 @@ final class BackupViewModel {
     }
 
     private func export(_ make: () throws -> URL) {
-        do { shareItem = ShareFile(url: try make()) } catch { message = error.localizedDescription }
+        let diagnostics = OperationalDiagnostics.shared
+        let operation = diagnostics.begin("backup_export", screen: "backup")
+        do {
+            shareItem = ShareFile(url: try make())
+            diagnostics.end(operation, .success)
+        } catch {
+            diagnostics.end(operation, .classify(error))
+            message = error.localizedDescription
+        }
     }
 
     func refreshList() {
@@ -51,6 +59,8 @@ final class BackupViewModel {
     }
 
     func load(_ url: URL) {
+        let diagnostics = OperationalDiagnostics.shared
+        let operation = diagnostics.begin("backup_import_read", screen: "backup")
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -62,7 +72,9 @@ final class BackupViewModel {
             } else {
                 pending = PendingRestore(backup: try BackupManager.decode(data), source: "do MangaCademy")
             }
+            diagnostics.end(operation, .success)
         } catch {
+            diagnostics.end(operation, .classify(error))
             message = "Não foi possível ler o arquivo: \(error.localizedDescription)"
         }
     }

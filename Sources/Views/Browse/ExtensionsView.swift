@@ -23,13 +23,15 @@ public struct ExtensionsView: View {
         let items = filteredExtensions
         List {
             Section {
-                Picker("Idioma", selection: $language) {
+                Picker("Idioma", selection: diagnosticBinding($language, "extensions_language")) {
                     ForEach(LanguageFilter.allCases) { option in
                         Text(option.title).tag(option)
                     }
                 }
+                .diagnosticControl("extensions_language")
                 .pickerStyle(.segmented)
-                Toggle("Somente suportadas no iOS", isOn: $onlySupported)
+                Toggle("Somente suportadas no iOS", isOn: diagnosticBinding($onlySupported, "extensions_only_supported"))
+                .diagnosticControl("extensions_only_supported")
             } footer: {
                 Text("\(items.count) extensões · \(repository.supportedSourceCount) de \(repository.totalSourceCount) fontes do Keiyoushi funcionam no app")
             }
@@ -47,6 +49,7 @@ public struct ExtensionsView: View {
         .refreshable {
             await repository.refreshLive()
         }
+        .diagnosticScreen("extensions")
     }
 }
 

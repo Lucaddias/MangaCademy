@@ -47,6 +47,7 @@ struct StatsView: View {
         .navigationTitle("Estatísticas")
         .navigationBarTitleDisplayMode(.inline)
         .task { stats = compute() }
+        .diagnosticScreen("reading_statistics")
     }
 
     private func row(_ title: String, _ value: String) -> some View {
@@ -88,25 +89,29 @@ struct SecurityAppearanceView: View {
     var body: some View {
         Form {
             Section("Aparência") {
-                Picker("Tema", selection: $settings.theme) {
+                Picker("Tema", selection: diagnosticBinding($settings.theme, "mores_theme")) {
                     Text("Sistema").tag(0)
                     Text("Claro").tag(1)
                     Text("Escuro").tag(2)
                 }
+                .diagnosticControl("mores_theme")
                 .pickerStyle(.segmented)
             }
             Section {
-                Toggle("Bloquear com \(AppSettings.biometryName)", isOn: $settings.lockEnabled)
+                Toggle("Bloquear com \(AppSettings.biometryName)", isOn: diagnosticBinding($settings.lockEnabled, "mores_lock_enabled"))
+                .diagnosticControl("mores_lock_enabled")
                 if settings.lockEnabled {
-                    Picker("Pedir depois de", selection: $settings.lockAfterMinutes) {
+                    Picker("Pedir depois de", selection: diagnosticBinding($settings.lockAfterMinutes, "mores_lock_after_minutes")) {
                         Text("Sempre").tag(0)
                         Text("1 minuto").tag(1)
                         Text("5 minutos").tag(5)
                         Text("15 minutos").tag(15)
                         Text("1 hora").tag(60)
                     }
+                    .diagnosticControl("mores_lock_after_minutes")
                 }
-                Toggle("Esconder no seletor de apps", isOn: $settings.hideInSwitcher)
+                Toggle("Esconder no seletor de apps", isOn: diagnosticBinding($settings.hideInSwitcher, "mores_hide_in_switcher"))
+                .diagnosticControl("mores_hide_in_switcher")
             } header: {
                 Text("Segurança")
             } footer: {
@@ -116,6 +121,7 @@ struct SecurityAppearanceView: View {
         .themedList()
         .navigationTitle("Aparência e segurança")
         .navigationBarTitleDisplayMode(.inline)
+        .diagnosticScreen("security_appearance")
     }
 }
 
@@ -128,13 +134,22 @@ struct DataCleanupView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Manter obras com capítulos lidos", isOn: $keepRead)
-                Button("Limpar obras fora da biblioteca", role: .destructive) { cleanDatabase() }
+                Toggle("Manter obras com capítulos lidos", isOn: diagnosticBinding($keepRead, "mores_keep_read"))
+                .diagnosticControl("mores_keep_read")
+                Button("Limpar obras fora da biblioteca", role: .destructive) {
+                    OperationalDiagnostics.shared.activate("data_clean_unfavorited")
+                    cleanDatabase()
+                }
+                .diagnosticControl("data_clean_unfavorited")
             } footer: {
                 Text("Apaga do banco as obras que não estão na biblioteca (abertas pelo catálogo) e os capítulos delas sem progresso.")
             }
             Section {
-                Button("Limpar cookies e dados da WebView", role: .destructive) { clearWebData() }
+                Button("Limpar cookies e dados da WebView", role: .destructive) {
+                    OperationalDiagnostics.shared.activate("data_clear_web")
+                    clearWebData()
+                }
+                .diagnosticControl("data_clear_web")
             } header: {
                 Text("Avançado")
             } footer: {
@@ -145,10 +160,11 @@ struct DataCleanupView: View {
         .navigationTitle("Dados")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Dados", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") {}
+            Button("OK") { OperationalDiagnostics.shared.activate("data_acknowledge") }
         } message: {
             Text(message ?? "")
         }
+        .diagnosticScreen("data_cleanup")
     }
 
     private func cleanDatabase() {
@@ -194,9 +210,10 @@ struct OnboardingView: View {
                         .font(.callout)
                 }
                 Section {
-                    Picker("Idioma", selection: $filterRaw) {
+                    Picker("Idioma", selection: diagnosticBinding($filterRaw, "mores_filter_raw")) {
                         ForEach(LanguageFilter.allCases) { Text($0.title).tag($0.rawValue) }
                     }
+                    .diagnosticControl("mores_filter_raw")
                     .pickerStyle(.segmented)
                 } header: {
                     Text("Idioma preferido")
@@ -204,17 +221,24 @@ struct OnboardingView: View {
                     Text("O Explorar mostra obras de todos os idiomas; os capítulos neste idioma aparecem primeiro.")
                 }
                 Section {
-                    Toggle("Esconder conteúdo adulto", isOn: $blockAdult)
+                    Toggle("Esconder conteúdo adulto", isOn: diagnosticBinding($blockAdult, "mores_block_adult"))
+                    .diagnosticControl("mores_block_adult")
                 }
                 Section {
                     Button(notificationsAsked ? "Pedido enviado" : "Avisar sobre capítulos novos") {
+                        OperationalDiagnostics.shared.activate("onboarding_request_notifications")
                         Task {
                             _ = await UpdateNotifier.requestPermission()
                             notificationsAsked = true
                         }
                     }
+                    .diagnosticControl("onboarding_request_notifications")
                     .disabled(notificationsAsked)
-                    Button("Importar backup do Mihon ou do MangaCademy") { showBackup = true }
+                    Button("Importar backup do Mihon ou do MangaCademy") {
+                        OperationalDiagnostics.shared.activate("onboarding_import_backup")
+                        showBackup = true
+                    }
+                    .diagnosticControl("onboarding_import_backup")
                 }
             }
             .themedList()
@@ -222,13 +246,16 @@ struct OnboardingView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Começar") {
+                        OperationalDiagnostics.shared.activate("onboarding_finish")
                         AppSettings.shared.onboardingDone = true
                         dismiss()
                     }
+                    .diagnosticControl("onboarding_finish")
                 }
             }
             .navigationDestination(isPresented: $showBackup) { BackupView() }
         }
         .interactiveDismissDisabled()
+        .diagnosticScreen("onboarding")
     }
 }

@@ -12,6 +12,7 @@ public struct MangaDetailView: View {
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
     @State private var model: WorkDetailViewModel
+    @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var readingChapter: SourceChapterItem?
     @State private var showAllSynopsis = false
     /// Lista de capítulos de obras fora da biblioteca (das da biblioteca, vem do banco).
@@ -142,6 +143,7 @@ public struct MangaDetailView: View {
                 initialChapterIndex: list.firstIndex(where: { $0.id == chapter.id }) ?? 0,
                 coverUrl: coverUrl
             )
+            .environment(\.diagnosticReaderOpening, readerOpening)
         }
         .sheet(isPresented: $showTracking) {
             TrackingSheet(mangaId: progressId, title: model.displayTitle)
@@ -184,8 +186,8 @@ public struct MangaDetailView: View {
         }
         .confirmationDialog("Remover da biblioteca?", isPresented: $confirmRemoval, titleVisibility: .visible) {
             Button("Remover", role: .destructive) {
+                OperationalDiagnostics.shared.activate("work_confirm_remove")
                 if let localManga { LibraryActions.removeFromLibrary(localManga, context: modelContext) }
-                try? modelContext.save()
             }
         } message: {
             Text("O progresso de leitura continua salvo.")
@@ -197,9 +199,10 @@ public struct MangaDetailView: View {
             presenting: bulkRead
         ) { read in
             Button(read ? "Marcar como lidos" : "Desmarcar", role: read ? nil : .destructive) {
-                ChapterStore.setRead(read, chapters: visibleChapters, mangaId: progressId, context: modelContext)
+                OperationalDiagnostics.shared.activate("work_confirm_bulk_read")
+                ChapterStore.setRead(read, chapters: visibleChapters, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
             }
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) { OperationalDiagnostics.shared.activate("work_cancel_bulk_read") }
         } message: { read in
             Text(read ? "Vale para os capítulos que aparecem na lista." : "O progresso de leitura destes capítulos será perdido.")
         }
@@ -209,10 +212,16 @@ public struct MangaDetailView: View {
             titleVisibility: .visible
         ) {
             if let duplicate {
-                Button("Unificar com “\(duplicate.title)”") { model.unify(into: duplicate, context: modelContext) }
+                Button("Unificar com “\(duplicate.title)”") {
+                    OperationalDiagnostics.shared.activate("work_merge_duplicate")
+                    model.unify(into: duplicate, context: modelContext)
+                }
             }
-            Button("Adicionar mesmo assim") { addToLibrary() }
-            Button("Cancelar", role: .cancel) {}
+            Button("Adicionar mesmo assim") {
+                OperationalDiagnostics.shared.activate("work_add_duplicate")
+                addToLibrary()
+            }
+            Button("Cancelar", role: .cancel) { OperationalDiagnostics.shared.activate("work_cancel_duplicate") }
         } message: {
             Text("Unificar junta as fontes desta obra à que já está salva.")
         }
@@ -242,13 +251,16 @@ public struct MangaDetailView: View {
         }
         .onChange(of: model.selectedLanguage) { _, newValue in
             guard model.canPersistSelectedLanguage else { return }
-            if let local = localManga, let newValue, local.preferredLanguage != newValue {
+            if let local = localManga, let newValue,
+               model.didUserPickLanguage || local.preferredLanguage == nil,
+               local.preferredLanguage != newValue {
                 local.preferredLanguage = newValue
                 ChapterStore.refreshUnreadCount(manga: local, context: modelContext)
                 try? modelContext.save()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in downloadVersion += 1 }
+        .diagnosticScreen("work_detail")
     }
 
     // MARK: - Barra
@@ -268,62 +280,100 @@ public struct MangaDetailView: View {
         if selecting {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("OK") {
+                    OperationalDiagnostics.shared.activate("work_end_selection")
                     selecting = false
                     selected = []
                 }
+                .diagnosticControl("work_end_selection")
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Button { markSelection(read: true) } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("work_selection_mark_read")
+                    markSelection(read: true)
+                } label: {
                     Image(systemName: "checkmark.circle")
                 }
+                .diagnosticControl("work_selection_mark_read")
                 .accessibilityLabel("Marcar como lidos")
                 Spacer()
                 Button {
+                    OperationalDiagnostics.shared.activate("work_selection_download")
                     let chosen = model.chapters.filter { selected.contains($0.id) }
                     DownloadManager.shared.enqueue(chosen, mangaId: progressId, mangaTitle: model.displayTitle)
                     selected = []
                 } label: {
                     Image(systemName: "arrow.down.circle")
                 }
+                .diagnosticControl("work_selection_download")
                 .accessibilityLabel("Baixar")
                 Spacer()
                 Button {
+                    OperationalDiagnostics.shared.activate("work_selection_delete_download")
                     DownloadManager.shared.delete(model.chapters.filter { selected.contains($0.id) }, mangaId: progressId)
                     selected = []
                 } label: {
                     Image(systemName: "trash")
                 }
+                .diagnosticControl("work_selection_delete_download")
                 .accessibilityLabel("Apagar downloads")
                 Spacer()
-                Button { markSelection(read: false) } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("work_selection_mark_unread")
+                    markSelection(read: false)
+                } label: {
                     Image(systemName: "circle")
                 }
+                .diagnosticControl("work_selection_mark_unread")
                 .accessibilityLabel("Marcar como não lidos")
                 Spacer()
-                Button { applyToSelection { ChapterStore.setBookmarked(true, chapter: $0, mangaId: progressId, context: modelContext) } } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("work_selection_bookmark")
+                    applyToSelection { ChapterStore.setBookmarked(true, chapter: $0, mangaId: progressId, context: modelContext) }
+                } label: {
                     Image(systemName: "bookmark")
                 }
+                .diagnosticControl("work_selection_bookmark")
                 .accessibilityLabel("Marcar")
                 Spacer()
                 Button {
+                    OperationalDiagnostics.shared.activate("work_selection_mark_previous")
                     if let last = model.chapters.last(where: { selected.contains($0.id) }) {
-                        ChapterStore.markPreviousRead(before: last, in: model.chapters, mangaId: progressId, context: modelContext)
+                        ChapterStore.markPreviousRead(before: last, in: model.chapters, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
                     }
                     selected = []
                 } label: {
                     Image(systemName: "text.badge.checkmark")
                 }
+                .diagnosticControl("work_selection_mark_previous")
                 .accessibilityLabel("Marcar anteriores como lidos")
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Próximo capítulo") { download(.next(1)) }
-                    Button("Próximos 5") { download(.next(5)) }
-                    Button("Próximos 10") { download(.next(10)) }
-                    Button("Não lidos") { download(.unread) }
-                    Button("Marcados") { download(.bookmarked) }
-                    Button("Todos") { download(.all) }
+                    Button("Próximo capítulo") {
+                        OperationalDiagnostics.shared.activate("work_download_next")
+                        download(.next(1))
+                    }
+                    Button("Próximos 5") {
+                        OperationalDiagnostics.shared.activate("work_download_next_five")
+                        download(.next(5))
+                    }
+                    Button("Próximos 10") {
+                        OperationalDiagnostics.shared.activate("work_download_next_ten")
+                        download(.next(10))
+                    }
+                    Button("Não lidos") {
+                        OperationalDiagnostics.shared.activate("work_download_unread")
+                        download(.unread)
+                    }
+                    Button("Marcados") {
+                        OperationalDiagnostics.shared.activate("work_download_bookmarked")
+                        download(.bookmarked)
+                    }
+                    Button("Todos") {
+                        OperationalDiagnostics.shared.activate("work_download_all")
+                        download(.all)
+                    }
                 } label: {
                     Image(systemName: "arrow.down.circle")
                 }
@@ -334,16 +384,37 @@ public struct MangaDetailView: View {
                 Menu {
                     if let url = webURL {
                         ShareLink(item: url) { Label("Compartilhar", systemImage: "square.and.arrow.up") }
-                        Button { openURL(url) } label: { Label("Abrir no navegador", systemImage: "safari") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_open_web")
+                            openURL(url)
+                        } label: { Label("Abrir no navegador", systemImage: "safari") }
                     }
                     if isFavorited, let localManga {
-                        Button { categoryTargets = [localManga] } label: { Label("Editar categorias", systemImage: "folder") }
-                        Button { showNotes = true } label: { Label("Notas", systemImage: "note.text") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_edit_categories")
+                            categoryTargets = [localManga]
+                        } label: { Label("Editar categorias", systemImage: "folder") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_menu_notes")
+                            showNotes = true
+                        } label: { Label("Notas", systemImage: "note.text") }
                     }
-                    Button { showTracking = true } label: { Label("Rastreamento", systemImage: "chart.line.uptrend.xyaxis") }
-                    Button { showSources = true } label: { Label("Fontes desta obra", systemImage: "square.stack") }
-                    Button { showScanlators = true } label: { Label("Scans e fonte preferida", systemImage: "person.2") }
-                    Button { if !model.chapters.isEmpty { selecting = true } } label: { Label("Selecionar capítulos", systemImage: "checkmark.circle") }
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_tracking")
+                        showTracking = true
+                    } label: { Label("Rastreamento", systemImage: "chart.line.uptrend.xyaxis") }
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_menu_sources")
+                        showSources = true
+                    } label: { Label("Fontes desta obra", systemImage: "square.stack") }
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_scanlators")
+                        showScanlators = true
+                    } label: { Label("Scans e fonte preferida", systemImage: "person.2") }
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_select_chapters")
+                        if !model.chapters.isEmpty { selecting = true }
+                    } label: { Label("Selecionar capítulos", systemImage: "checkmark.circle") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -361,7 +432,10 @@ public struct MangaDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: Theme.Space.l) {
-            Button { showCover = true } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_open_cover")
+                showCover = true
+            } label: {
                 // Moldura fixa: capas largas são cortadas em vez de vazar para a margem
                 Color.clear
                     .frame(width: 110, height: 165)
@@ -374,6 +448,7 @@ public struct MangaDetailView: View {
                             .strokeBorder(Theme.hairline, lineWidth: 0.5)
                     }
             }
+            .diagnosticControl("work_open_cover")
             .buttonStyle(.plain)
             .accessibilityLabel("Ver capa")
 
@@ -382,17 +457,27 @@ public struct MangaDetailView: View {
                     .textRole(.title)
                     .lineLimit(3)
                     .contextMenu {
-                        Button { UIPasteboard.general.string = model.displayTitle } label: { Label("Copiar título", systemImage: "doc.on.doc") }
-                        Button { searchQuery = SearchRequest(query: model.displayTitle) } label: { Label("Buscar em todas as fontes", systemImage: "magnifyingglass") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_copy_title")
+                            UIPasteboard.general.string = model.displayTitle
+                        } label: { Label("Copiar título", systemImage: "doc.on.doc") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_search_title")
+                            searchQuery = SearchRequest(query: model.displayTitle)
+                        } label: { Label("Buscar em todas as fontes", systemImage: "magnifyingglass") }
                     }
 
                 credits
 
                 HStack(spacing: 6) {
                     BadgeView(statusText, color: statusColor)
-                    Button { showSources = true } label: {
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_show_sources")
+                        showSources = true
+                    } label: {
                         BadgeView(model.work.refs.count == 1 ? model.work.refs[0].sourceName : "\(model.work.refs.count) fontes", color: Theme.inkSecondary)
                     }
+                    .diagnosticControl("work_show_sources")
                     .buttonStyle(.plain)
                     .accessibilityHint("Mostra as fontes desta obra")
                 }
@@ -400,6 +485,7 @@ public struct MangaDetailView: View {
                 Spacer(minLength: Theme.Space.xs)
 
                 Button {
+                    OperationalDiagnostics.shared.activate("work_toggle_favorite")
                     toggleFavorite()
                 } label: {
                     Label(isFavorited ? "Na biblioteca" : "Adicionar", systemImage: isFavorited ? "heart.fill" : "heart")
@@ -410,6 +496,7 @@ public struct MangaDetailView: View {
                         .background(isFavorited ? Theme.accentSoft : Theme.fill, in: Capsule())
                         .contentShape(Capsule())
                 }
+                .diagnosticControl("work_toggle_favorite")
                 .buttonStyle(.plain)
             }
         }
@@ -424,16 +511,24 @@ public struct MangaDetailView: View {
         if author != nil || artist != nil {
             VStack(alignment: .leading, spacing: 2) {
                 if let author {
-                    Button { searchQuery = SearchRequest(query: author) } label: {
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_search_author")
+                        searchQuery = SearchRequest(query: author)
+                    } label: {
                         Text(author).textRole(.meta).lineLimit(1)
                     }
+                    .diagnosticControl("work_search_author")
                     .buttonStyle(.plain)
                     .accessibilityLabel("Autor: \(author)")
                 }
                 if let artist {
-                    Button { searchQuery = SearchRequest(query: artist) } label: {
+                    Button {
+                        OperationalDiagnostics.shared.activate("work_search_artist")
+                        searchQuery = SearchRequest(query: artist)
+                    } label: {
                         Text(artist).textRole(.meta).lineLimit(1)
                     }
+                    .diagnosticControl("work_search_artist")
                     .buttonStyle(.plain)
                     .accessibilityLabel("Artista: \(artist)")
                 }
@@ -484,9 +579,13 @@ public struct MangaDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(genres, id: \.self) { genre in
-                        Button { searchQuery = SearchRequest(query: genre, isTag: true) } label: {
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_search_genre")
+                            searchQuery = SearchRequest(query: genre, isTag: true)
+                        } label: {
                             BadgeView(genre, color: Theme.inkSecondary)
                         }
+                        .diagnosticControl("work_search_genre")
                         .buttonStyle(.plain)
                     }
                 }
@@ -519,7 +618,10 @@ public struct MangaDetailView: View {
     @ViewBuilder
     private var notesRow: some View {
         if let notes = localManga?.notes, !notes.isEmpty {
-            Button { showNotes = true } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_open_notes")
+                showNotes = true
+            } label: {
                 Label {
                     Text(Self.markdown(notes))
                         .textRole(.meta)
@@ -532,6 +634,7 @@ public struct MangaDetailView: View {
                 .padding(Theme.Space.m)
                 .background(Theme.caution.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.Radius.card))
             }
+            .diagnosticControl("work_open_notes")
             .buttonStyle(.plain)
             .accessibilityLabel("Notas")
             .padding(.horizontal, Theme.Space.margin)
@@ -582,10 +685,11 @@ public struct MangaDetailView: View {
         let selected = model.selectedLanguage == language
         let count = model.chaptersByLanguage[language]?.count ?? 0
         return Button {
+            OperationalDiagnostics.shared.activate("work_pick_language")
             withAnimation(.snappy) { model.pickLanguage(language) }
         } label: {
             Chip(title: LanguageCode.displayName(language), count: count, isSelected: selected)
-        }
+        }.diagnosticControl("work_pick_language")
         .buttonStyle(.plain)
         .accessibilityLabel("\(LanguageCode.displayName(language)), \(count) capítulos")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -617,9 +721,15 @@ public struct MangaDetailView: View {
                 if !chapters.isEmpty {
                     let readCount = chapters.filter(progress.isRead).count
                     Menu {
-                        Button { bulkRead = true } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_mark_all_read")
+                            bulkRead = true
+                        } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
                             .disabled(readCount == chapters.count)
-                        Button { bulkRead = false } label: { Label("Desmarcar todos", systemImage: "circle") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("work_mark_all_unread")
+                            bulkRead = false
+                        } label: { Label("Desmarcar todos", systemImage: "circle") }
                             .disabled(readCount == 0)
                     } label: {
                         Image(systemName: "checklist")
@@ -627,10 +737,12 @@ public struct MangaDetailView: View {
                     .accessibilityLabel("Marcar ou desmarcar todos")
                 }
                 Button {
+                    OperationalDiagnostics.shared.activate("work_chapter_options")
                     showChapterOptions = true
                 } label: {
                     Image(systemName: flags.hasActiveFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
+                .diagnosticControl("work_chapter_options")
                 .accessibilityLabel("Filtrar e ordenar capítulos")
             }
             .font(.body)
@@ -640,6 +752,8 @@ public struct MangaDetailView: View {
             if let next = nextChapterToRead(model.chapters, progress: progress) {
                 let label = continueLabel(next, progress: progress)
                 Button {
+                    OperationalDiagnostics.shared.activate("work_continue_reading")
+                    readerOpening = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "work_detail")
                     readingChapter = next
                 } label: {
                     HStack(spacing: Theme.Space.s) {
@@ -656,6 +770,7 @@ public struct MangaDetailView: View {
                     .background(Theme.accent, in: Capsule())
                     .contentShape(Capsule())
                 }
+                .diagnosticControl("work_continue_reading")
                 .buttonStyle(.plain)
                 .accessibilityLabel(label.spoken)
             }
@@ -682,8 +797,10 @@ public struct MangaDetailView: View {
                             .textRole(.meta)
                         if model.chapters.isEmpty {
                             Button("Tentar de novo") {
+                                OperationalDiagnostics.shared.activate("work_retry_chapters")
                                 Task { await model.reload() }
                             }
+                            .diagnosticControl("work_retry_chapters")
                             .buttonStyle(.bordered)
                         }
                     }
@@ -725,9 +842,11 @@ public struct MangaDetailView: View {
         let isRead = progress.isRead(ch)
         let isBookmarked = progress.isBookmarked(ch)
         return Button {
+            OperationalDiagnostics.shared.activate("work_chapter_row")
             if selecting {
                 if selected.contains(ch.id) { selected.remove(ch.id) } else { selected.insert(ch.id) }
             } else {
+                readerOpening = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "work_detail")
                 readingChapter = ch
             }
         } label: {
@@ -742,7 +861,7 @@ public struct MangaDetailView: View {
                     isRead: isRead,
                     isBookmarked: isBookmarked,
                     onToggleRead: {
-                        ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, context: modelContext)
+                        ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
                     },
                     onToggleBookmark: {
                         ChapterStore.setBookmarked(!isBookmarked, chapter: ch, mangaId: progressId, context: modelContext)
@@ -750,7 +869,7 @@ public struct MangaDetailView: View {
                 )
                 .download(DownloadManager.shared.state(of: ch, mangaId: progressId)) { toggleDownload(ch) }
             }
-        }
+        }.diagnosticControl("work_chapter_row")
         .buttonStyle(.plain)
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Theme.hairline)
@@ -758,13 +877,22 @@ public struct MangaDetailView: View {
         .swipeActions(edge: .leading) { swipeButton(ChapterSwipeAction.leading, ch, isRead: isRead, isBookmarked: isBookmarked) }
         .swipeActions(edge: .trailing) { swipeButton(ChapterSwipeAction.trailing, ch, isRead: isRead, isBookmarked: isBookmarked) }
         .contextMenu {
-            Button { ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_menu_read")
+                ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
+            } label: {
                 Label(isRead ? "Marcar como não lido" : "Marcar como lido", systemImage: isRead ? "circle" : "checkmark.circle")
             }
-            Button { ChapterStore.markPreviousRead(before: ch, in: model.chapters, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_menu_previous_read")
+                ChapterStore.markPreviousRead(before: ch, in: model.chapters, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
+            } label: {
                 Label("Marcar anteriores como lidos", systemImage: "text.badge.checkmark")
             }
-            Button { ChapterStore.setBookmarked(!isBookmarked, chapter: ch, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_menu_bookmark")
+                ChapterStore.setBookmarked(!isBookmarked, chapter: ch, mangaId: progressId, context: modelContext)
+            } label: {
                 Label(isBookmarked ? "Tirar marcador" : "Marcar", systemImage: isBookmarked ? "bookmark.slash" : "bookmark")
             }
             downloadMenuButton(ch)
@@ -775,11 +903,23 @@ public struct MangaDetailView: View {
     private func downloadMenuButton(_ ch: SourceChapterItem) -> some View {
         switch DownloadManager.shared.state(of: ch, mangaId: progressId) {
         case .downloaded:
-            Button(role: .destructive) { toggleDownload(ch) } label: { Label("Apagar download", systemImage: "trash") }
+            Button(role: .destructive) {
+                OperationalDiagnostics.shared.activate("work_chapter_remove_download")
+                toggleDownload(ch)
+            } label: { Label("Apagar download", systemImage: "trash") }
+            .diagnosticControl("work_chapter_remove_download")
         case .queued, .downloading:
-            Button { toggleDownload(ch) } label: { Label("Cancelar download", systemImage: "xmark.circle") }
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_cancel_download")
+                toggleDownload(ch)
+            } label: { Label("Cancelar download", systemImage: "xmark.circle") }
+            .diagnosticControl("work_chapter_cancel_download")
         case .none, .failed:
-            Button { toggleDownload(ch) } label: { Label("Baixar", systemImage: "arrow.down.circle") }
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_download")
+                toggleDownload(ch)
+            } label: { Label("Baixar", systemImage: "arrow.down.circle") }
+            .diagnosticControl("work_chapter_download")
         }
     }
 
@@ -795,23 +935,35 @@ public struct MangaDetailView: View {
     private func swipeButton(_ action: ChapterSwipeAction, _ ch: SourceChapterItem, isRead: Bool, isBookmarked: Bool) -> some View {
         switch action {
         case .toggleRead:
-            Button { ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_swipe_read")
+                ChapterStore.setRead(!isRead, chapter: ch, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
+            } label: {
                 Label(isRead ? "Não lido" : "Lido", systemImage: isRead ? "circle" : "checkmark.circle")
             }
             .tint(Theme.accent)
         case .toggleBookmark:
-            Button { ChapterStore.setBookmarked(!isBookmarked, chapter: ch, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_swipe_bookmark")
+                ChapterStore.setBookmarked(!isBookmarked, chapter: ch, mangaId: progressId, context: modelContext)
+            } label: {
                 Label("Marcador", systemImage: isBookmarked ? "bookmark.slash" : "bookmark")
             }
             .tint(Theme.caution)
         case .markPreviousRead:
-            Button { ChapterStore.markPreviousRead(before: ch, in: model.chapters, mangaId: progressId, context: modelContext) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_swipe_previous_read")
+                ChapterStore.markPreviousRead(before: ch, in: model.chapters, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
+            } label: {
                 Label("Anteriores", systemImage: "text.badge.checkmark")
             }
             .tint(Theme.inkSecondary)
         case .download:
             let downloaded = DownloadManager.shared.state(of: ch, mangaId: progressId) != .none
-            Button { toggleDownload(ch) } label: {
+            Button {
+                OperationalDiagnostics.shared.activate("work_chapter_swipe_download")
+                toggleDownload(ch)
+            } label: {
                 Label(downloaded ? "Apagar" : "Baixar", systemImage: downloaded ? "trash" : "arrow.down.circle")
             }
             .tint(downloaded ? Theme.critical : Theme.positive)
@@ -826,7 +978,7 @@ public struct MangaDetailView: View {
     }
 
     private func markSelection(read: Bool) {
-        ChapterStore.setRead(read, chapters: model.chapters.filter { selected.contains($0.id) }, mangaId: progressId, context: modelContext)
+        ChapterStore.setRead(read, chapters: model.chapters.filter { selected.contains($0.id) }, mangaId: progressId, mangaTitle: model.displayTitle, context: modelContext)
         selected = []
     }
 
@@ -871,6 +1023,7 @@ public struct MangaDetailView: View {
         ForEach(model.blockedRefs, id: \.id) { ref in
             if let source = SourceManager.shared.getSource(id: ref.sourceId), let url = URL(string: source.baseUrl) {
                 Button {
+                    OperationalDiagnostics.shared.activate("work_open_blocked_web")
                     webTarget = WebTarget(title: source.name, url: url)
                 } label: {
                     HStack(spacing: Theme.Space.s) {
@@ -886,6 +1039,7 @@ public struct MangaDetailView: View {
                     .padding(Theme.Space.m)
                     .background(Theme.caution.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.Radius.card))
                 }
+                .diagnosticControl("work_open_blocked_web")
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre o site para resolver a verificação anti-bot")
                 .padding(.horizontal, Theme.Space.margin)

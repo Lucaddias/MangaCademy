@@ -33,7 +33,10 @@ struct DownloadQueueView: View {
                     }
                 }
                 .swipeActions {
-                    Button("Cancelar", role: .destructive) { manager.cancel(task.id) }
+                    Button("Cancelar", role: .destructive) {
+                        OperationalDiagnostics.shared.activate("downloads_cancel_item")
+                        manager.cancel(task.id)
+                    }
                 }
             }
             .onMove { manager.move(fromOffsets: $0, toOffset: $1) }
@@ -45,16 +48,24 @@ struct DownloadQueueView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if !manager.queue.isEmpty {
                     Button(manager.isPaused ? "Retomar" : "Pausar", systemImage: manager.isPaused ? "play.fill" : "pause.fill") {
+                        OperationalDiagnostics.shared.activate("downloads_toggle_pause")
                         if manager.isPaused { manager.resume() } else { manager.pause() }
                     }
+                    .diagnosticControl("downloads_toggle_pause")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if manager.queue.contains(where: { $0.state == .failed }) {
-                        Button("Tentar falhas de novo", systemImage: "arrow.clockwise") { manager.retryFailed() }
+                        Button("Tentar falhas de novo", systemImage: "arrow.clockwise") {
+                            OperationalDiagnostics.shared.activate("downloads_retry_failed")
+                            manager.retryFailed()
+                        }
                     }
-                    Button("Cancelar todos", systemImage: "xmark.circle", role: .destructive) { manager.cancelAll() }
+                    Button("Cancelar todos", systemImage: "xmark.circle", role: .destructive) {
+                        OperationalDiagnostics.shared.activate("downloads_cancel_all")
+                        manager.cancelAll()
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -64,6 +75,7 @@ struct DownloadQueueView: View {
                 if manager.queue.count > 1 { EditButton() }
             }
         }
+        .diagnosticScreen("download_queue")
     }
 }
 
@@ -75,35 +87,44 @@ struct DownloadSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Só no Wi‑Fi", isOn: $settings.onlyOnWifi)
-                Stepper("Fontes ao mesmo tempo: \(settings.parallelSources)", value: $settings.parallelSources, in: 1...5)
-                Stepper("Páginas ao mesmo tempo: \(settings.parallelPages)", value: $settings.parallelPages, in: 1...10)
+                Toggle("Só no Wi‑Fi", isOn: diagnosticBinding($settings.onlyOnWifi, "downloads_only_on_wifi"))
+                .diagnosticControl("downloads_only_on_wifi")
+                Stepper("Fontes ao mesmo tempo: \(settings.parallelSources)", value: diagnosticBinding($settings.parallelSources, "downloads_parallel_sources"), in: 1...5)
+                .diagnosticControl("downloads_parallel_sources")
+                Stepper("Páginas ao mesmo tempo: \(settings.parallelPages)", value: diagnosticBinding($settings.parallelPages, "downloads_parallel_pages"), in: 1...10)
+                .diagnosticControl("downloads_parallel_pages")
             }
 
             Section {
-                Toggle("Somente baixados", isOn: $settings.downloadedOnly)
+                Toggle("Somente baixados", isOn: diagnosticBinding($settings.downloadedOnly, "downloads_downloaded_only"))
+                .diagnosticControl("downloads_downloaded_only")
             } footer: {
                 Text("Biblioteca e Novidades mostram só obras e capítulos disponíveis offline.")
             }
 
             Section("Apagar") {
-                Toggle("Depois de ler", isOn: $settings.deleteAfterRead)
+                Toggle("Depois de ler", isOn: diagnosticBinding($settings.deleteAfterRead, "downloads_delete_after_read"))
+                .diagnosticControl("downloads_delete_after_read")
                 if settings.deleteAfterRead {
-                    Toggle("Manter capítulos marcados", isOn: $settings.keepBookmarked)
+                    Toggle("Manter capítulos marcados", isOn: diagnosticBinding($settings.keepBookmarked, "downloads_keep_bookmarked"))
+                    .diagnosticControl("downloads_keep_bookmarked")
                 }
-                Toggle("Ao remover da biblioteca", isOn: $settings.deleteOnRemoveFromLibrary)
+                Toggle("Ao remover da biblioteca", isOn: diagnosticBinding($settings.deleteOnRemoveFromLibrary, "downloads_delete_on_remove_from_library"))
+                .diagnosticControl("downloads_delete_on_remove_from_library")
             }
 
             Section {
-                Toggle("Baixar capítulos novos", isOn: $settings.downloadNewChapters)
+                Toggle("Baixar capítulos novos", isOn: diagnosticBinding($settings.downloadNewChapters, "downloads_download_new_chapters"))
+                .diagnosticControl("downloads_download_new_chapters")
                 if settings.downloadNewChapters && !categories.isEmpty {
                     ForEach(categories) { category in
-                        Toggle(category.name, isOn: Binding(
+                        Toggle(category.name, isOn: diagnosticBinding(Binding(
                             get: { settings.newChapterCategories.contains(category.id) },
                             set: { on in
                                 if on { settings.newChapterCategories.insert(category.id) } else { settings.newChapterCategories.remove(category.id) }
                             }
-                        ))
+                        ), "downloads_category_enabled"))
+                        .diagnosticControl("downloads_category_enabled")
                         .padding(.leading, 12)
                     }
                 }
@@ -116,10 +137,11 @@ struct DownloadSettingsView: View {
             }
 
             Section {
-                Picker("Baixar à frente", selection: $settings.downloadAhead) {
+                Picker("Baixar à frente", selection: diagnosticBinding($settings.downloadAhead, "downloads_download_ahead")) {
                     Text("Desligado").tag(0)
                     ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) capítulos").tag($0) }
                 }
+                .diagnosticControl("downloads_download_ahead")
             } footer: {
                 Text("Ao ler um capítulo baixado de uma obra da biblioteca, baixa os próximos não lidos.")
             }
@@ -131,6 +153,7 @@ struct DownloadSettingsView: View {
         .themedList()
         .navigationTitle("Downloads")
         .navigationBarTitleDisplayMode(.inline)
+        .diagnosticScreen("download_settings")
     }
 }
 
@@ -158,9 +181,11 @@ struct StorageView: View {
                 LabeledContent("Cache de capítulos", value: "\(chapterCacheCount) capítulos · \(format(chapterCacheSize))")
                 LabeledContent("Cache de capas", value: format(cacheSize))
                 Button("Limpar cache de imagens") {
+                    OperationalDiagnostics.shared.activate("storage_clear_cache")
                     ImageCache.shared.clearCache()
                     refresh()
                 }
+                .diagnosticControl("storage_clear_cache")
             } footer: {
                 Text("O cache remove páginas temporárias conforme o progresso da leitura. Downloads permanecem no aparelho.")
             }
@@ -175,6 +200,7 @@ struct StorageView: View {
                         }
                         .swipeActions {
                             Button("Apagar", role: .destructive) {
+                                OperationalDiagnostics.shared.activate("storage_remove_work")
                                 DownloadManager.shared.cancel(mangaId: row.id)
                                 DownloadStore.shared.deleteManga(mangaId: row.id)
                                 NotificationCenter.default.post(name: .downloadsChanged, object: nil)
@@ -184,7 +210,11 @@ struct StorageView: View {
                     }
                 }
                 Section {
-                    Button("Apagar todos os downloads", role: .destructive) { confirmDeleteAll = true }
+                    Button("Apagar todos os downloads", role: .destructive) {
+                        OperationalDiagnostics.shared.activate("storage_prompt_clear_downloads")
+                        confirmDeleteAll = true
+                    }
+                    .diagnosticControl("storage_prompt_clear_downloads")
                 }
             }
         }
@@ -194,12 +224,14 @@ struct StorageView: View {
         .task { refresh() }
         .confirmationDialog("Apagar todos os capítulos baixados?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
             Button("Apagar tudo", role: .destructive) {
+                OperationalDiagnostics.shared.activate("storage_clear_downloads")
                 DownloadManager.shared.cancelAll()
                 DownloadStore.shared.deleteAll()
                 NotificationCenter.default.post(name: .downloadsChanged, object: nil)
                 refresh()
             }
         }
+        .diagnosticScreen("download_storage")
     }
 
     private func format(_ bytes: Int64) -> String {

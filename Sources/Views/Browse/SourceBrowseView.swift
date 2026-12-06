@@ -3,9 +3,11 @@ import SwiftData
 
 /// Populares, Recentes e Busca de uma só fonte, usando a `MangaSource` direto.
 struct SourceBrowseView: View {
+    @Environment(\.modelContext) private var modelContext
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @State private var model: SourceBrowseViewModel
+    @State private var diagnosticSearch = DiagnosticSearch()
     @State private var showWeb = false
 
     init(source: MangaSource) {
@@ -20,15 +22,17 @@ struct SourceBrowseView: View {
         let index = LibraryIndex(favorites)
         ScrollView {
             if model.activeQuery == nil {
-                Picker("Ordem", selection: $model.mode) {
+                Picker("Ordem", selection: diagnosticBinding($model.mode, "source_browse_mode")) {
                     ForEach(CatalogSort.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .diagnosticControl("source_browse_mode")
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
             }
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(model.works) { work in
-                    CatalogCell(work: work, filter: filter, index: index, showsLatestChapter: model.mode == .latest && model.activeQuery == nil)
+                    CatalogCell(work: work, filter: filter, index: index, showsLatestChapter: model.mode == .latest && model.activeQuery == nil,
+                                onOpen: diagnosticSearch.openedWork)
                         .onAppear { if work.id == model.works.last?.id { model.loadMore() } }
                 }
             }
@@ -38,23 +42,56 @@ struct SourceBrowseView: View {
         .navigationTitle(source.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.searchText, prompt: "Buscar em \(source.name)")
-        .onSubmit(of: .search) { model.submitSearch() }
-        .onChange(of: model.searchText) { _, _ in model.searchTextChanged() }
-        .onChange(of: model.mode) { _, _ in model.reset() }
-        .refreshable { model.reset() }
+        .onSubmit(of: .search) {
+            OperationalDiagnostics.shared.activate("source_submit_search")
+            diagnosticSearch.start(screen: "source_catalog", search: !model.searchText.trimmed.isEmpty)
+            model.submitSearch()
+        }
+        .onChange(of: model.searchText) { _, _ in
+            if model.searchText.trimmed.isEmpty && model.activeQuery != nil {
+                diagnosticSearch.start(screen: "source_catalog", search: false)
+            }
+            model.searchTextChanged()
+        }
+        .onChange(of: model.mode) { _, _ in reload() }
+        .refreshable { reload() }
+        .onAppear { diagnosticSearch.reappear() }
+        .onDisappear { diagnosticSearch.leave() }
+        .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
         .toolbar {
             if !source.baseUrl.isEmpty, URL(string: source.baseUrl) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Abrir no navegador", systemImage: "safari") { showWeb = true }
+                    Button("Abrir no navegador", systemImage: "safari") {
+                        OperationalDiagnostics.shared.activate("source_open_web")
+                        showWeb = true
+                    }
+                    .diagnosticControl("source_open_web")
                 }
             }
         }
         .sheet(isPresented: $showWeb) {
             if let url = URL(string: source.baseUrl) {
-                SourceWebView(title: source.name, url: url) { if model.error != nil { model.reset() } }
+                SourceWebView(title: source.name, url: url) { if model.error != nil { reload() } }
             }
         }
-        .task { model.appear() }
+        .task {
+            let context = modelContext
+            model.onLatestPage = { items in LibraryUpdater.shared.observeRecent(items, context: context) }
+            if model.works.isEmpty { diagnosticSearch.start(screen: "source_catalog", search: model.activeQuery != nil) }
+            model.appear()
+        }
+        .diagnosticScreen("source_catalog")
+    }
+
+    private func reload() {
+        diagnosticSearch.start(screen: "source_catalog", search: model.activeQuery != nil)
+        model.reset()
+    }
+
+    private var diagnosticLoadResult: DiagnosticEvent.Result? {
+        if !model.works.isEmpty { return .success }
+        if let error = model.error { return .classify(error) }
+        return !model.hasNext ? .empty : nil
     }
 
     @ViewBuilder
@@ -69,10 +106,18 @@ struct SourceBrowseView: View {
                     .foregroundStyle(Theme.inkSecondary)
                     .multilineTextAlignment(.center)
                 if model.isBlocked {
-                    Button("Resolver no navegador") { showWeb = true }
+                    Button("Resolver no navegador") {
+                        OperationalDiagnostics.shared.activate("source_resolve_block")
+                        showWeb = true
+                    }
+                    .diagnosticControl("source_resolve_block")
                         .buttonStyle(.borderedProminent)
                 }
-                Button("Tentar novamente") { model.reset() }
+                Button("Tentar novamente") {
+                    OperationalDiagnostics.shared.activate("source_retry")
+                    reload()
+                }
+                .diagnosticControl("source_retry")
             }
             .padding()
         } else if model.isLoading {

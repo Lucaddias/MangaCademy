@@ -19,6 +19,16 @@ struct MihonReaderApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(storeWasReset: store.didReset)
+                .task {
+                    if store.didReset {
+                        OperationalDiagnostics.shared.system([
+                            DiagnosticEvent(kind: .system, name: "model_store_recovered", count: 1)
+                        ])
+                    }
+                }
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    OperationalDiagnostics.shared.sceneActive(phase == .active)
+                }
         }
         .modelContainer(store.container)
         .onChange(of: scenePhase) { _, phase in
@@ -39,6 +49,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Theme.applyAppearance()
+        SystemDiagnostics.shared.update(enabled: OperationalDiagnostics.shared.isEnabled)
         BackgroundTasks.register()
         BackgroundTasks.scheduleLibraryUpdate()
         BackgroundTasks.scheduleBackup()

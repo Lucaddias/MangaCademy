@@ -248,13 +248,19 @@ final class DownloadManager {
         let id = task.id
         workers[id] = Task { @MainActor [weak self] in
             guard let self else { return }
+            let diagnostics = OperationalDiagnostics.shared
+            let operation = diagnostics.begin("chapter_download", screen: "download_queue")
+            var result: DiagnosticEvent.Result = .cancelled
+            defer { diagnostics.end(operation, result) }
             do {
                 try await self.download(task)
                 guard !Task.isCancelled else { return }
+                result = .success
                 self.queue.removeAll { $0.id == id }
                 NotificationCenter.default.post(name: .downloadsChanged, object: nil)
             } catch {
                 guard !Task.isCancelled else { return }
+                result = .classify(error)
                 self.update(id) { $0.state = .failed; $0.error = error.localizedDescription }
             }
             self.workers[id] = nil

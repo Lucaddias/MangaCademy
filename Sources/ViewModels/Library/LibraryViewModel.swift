@@ -82,10 +82,7 @@ final class LibraryViewModel {
     }
 
     func remove(_ mangas: [Manga], context: ModelContext) {
-        for manga in mangas {
-            LibraryActions.removeFromLibrary(manga, context: context)
-        }
-        try? context.save()
+        LibraryActions.removeFromLibrary(mangas, context: context)
     }
 
     func readingTarget(for manga: Manga, context: ModelContext) -> LibraryReadingTarget? {

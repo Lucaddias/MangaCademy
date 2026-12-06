@@ -129,6 +129,8 @@ public final class WorkLoader {
     private let lookupOtherLanguages: Bool
     /// Limita a consulta às fontes deste idioma (nil = todas).
     private let preferredLanguage: String?
+    /// Fonte preferida pelo usuário para priorizar quando há múltiplas referências.
+    private let preferredSourceId: String?
     /// Teto de fontes consultadas por obra (nil = todas).
     private let maxRefs: Int?
     private var loadedRefIds = Set<String>()
@@ -139,12 +141,14 @@ public final class WorkLoader {
         filter: LanguageFilter,
         lookupOtherLanguages: Bool = true,
         preferredLanguage: String? = nil,
+        preferredSourceId: String? = nil,
         maxRefs: Int? = nil
     ) {
         self.state = WorkLoadState(work: work)
         self.filter = filter
         self.lookupOtherLanguages = lookupOtherLanguages
         self.preferredLanguage = preferredLanguage
+        self.preferredSourceId = preferredSourceId
         self.maxRefs = maxRefs
     }
 
@@ -156,22 +160,39 @@ public final class WorkLoader {
         work: UnifiedWork,
         filter: LanguageFilter,
         preferredLanguage: String?,
+        preferredSourceId: String? = nil,
         maxRefs: Int?
     ) -> [WorkSourceRef] {
+        func effectiveLanguages(_ ref: WorkSourceRef) -> [String] {
+            if !ref.languages.isEmpty { return ref.languages }
+            if let sourceLang = SourceManager.shared.getSource(id: ref.sourceId)?.language {
+                return [sourceLang]
+            }
+            return ["all"]
+        }
         func matchesPreferred(_ ref: WorkSourceRef) -> Bool {
             guard let preferredLanguage else { return false }
-            return ref.languages.contains { language in
+            return effectiveLanguages(ref).contains { language in
                 language == "all" || LanguageCode.base(language) == LanguageCode.base(preferredLanguage)
             }
         }
         func rank(_ ref: WorkSourceRef) -> Int {
             if matchesPreferred(ref) { return 0 }
-            let language = SourceManager.shared.getSource(id: ref.sourceId)?.language ?? "all"
-            return filter.matches(language) ? 1 : 2
+            let matchesFilter = effectiveLanguages(ref).contains { language in
+                language == "all" || filter.matches(language)
+            }
+            return matchesFilter ? 1 : 2
         }
         let sorted = work.refs.sorted { a, b in
             let ra = rank(a), rb = rank(b)
-            return ra == rb ? a.sourceName < b.sourceName : ra < rb
+            if ra != rb { return ra < rb }
+            let aPreferredSource = preferredSourceId != nil && a.sourceId == preferredSourceId
+            let bPreferredSource = preferredSourceId != nil && b.sourceId == preferredSourceId
+            if aPreferredSource != bPreferredSource { return aPreferredSource }
+            let aPrimary = a.id == work.id
+            let bPrimary = b.id == work.id
+            if aPrimary != bPrimary { return aPrimary }
+            return a.sourceName < b.sourceName
         }
         var refs = sorted
         if let preferredLanguage {
@@ -192,6 +213,7 @@ public final class WorkLoader {
             work: state.work,
             filter: filter,
             preferredLanguage: preferredLanguage,
+            preferredSourceId: preferredSourceId,
             maxRefs: maxRefs
         )
         var pending = refs.makeIterator()

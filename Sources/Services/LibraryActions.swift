@@ -5,12 +5,23 @@ import SwiftData
 @MainActor
 enum LibraryActions {
     static func removeFromLibrary(_ manga: Manga, context: ModelContext) {
-        manga.isFavorite = false
-        manga.favoriteAt = nil
-        if DownloadSettings.shared.deleteOnRemoveFromLibrary {
-            DownloadManager.shared.cancel(mangaId: manga.id)
-            DownloadStore.shared.deleteManga(mangaId: manga.id)
-            NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+        removeFromLibrary([manga], context: context)
+    }
+
+    static func removeFromLibrary(_ mangas: [Manga], context: ModelContext) {
+        let removed = mangas.filter(\.isFavorite)
+        for manga in mangas {
+            manga.isFavorite = false
+            manga.favoriteAt = nil
+            if DownloadSettings.shared.deleteOnRemoveFromLibrary {
+                DownloadManager.shared.cancel(mangaId: manga.id)
+                DownloadStore.shared.deleteManga(mangaId: manga.id)
+                NotificationCenter.default.post(name: .downloadsChanged, object: nil)
+            }
+        }
+        if (try? context.save()) != nil {
+            let nexus = NexusConnection.shared
+            nexus.favorite(false, works: removed.map(NexusConnection.Work.init))
         }
     }
 
@@ -30,7 +41,9 @@ enum LibraryActions {
         let id = ref.id
         var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
-        if let existing = try? context.fetch(descriptor).first {
+        let existing = try? context.fetch(descriptor).first
+        let wasFavorite = existing?.isFavorite == true
+        if let existing {
             manga = existing
             existing.isFavorite = true
             existing.favoriteAt = Date()
@@ -41,7 +54,9 @@ enum LibraryActions {
         manga.sourcesJSON = work.refsJSON
         // "Perguntar" não cabe num toque longo: fica sem categoria.
         _ = applyDefaultCategory(to: manga, categories: categories)
-        try? context.save()
+        if (try? context.save()) != nil, !wasFavorite {
+            NexusConnection.shared.favorite(true, works: [.init(manga)])
+        }
         // Momento natural para pedir o aviso de capítulos novos: a pessoa acabou de acompanhar
         // uma obra. Antes a permissão só era pedida ao tocar em "Atualizar".
         if UpdateSettings.shared.notify {

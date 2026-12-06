@@ -9,11 +9,17 @@ final class ReaderPageLoader {
 
     func load(_ page: SourcePageItem, maxPixelWidth: Int, cropBorders: Bool) async {
         failed = false
+        let diagnostics = OperationalDiagnostics.shared
+        let operation = diagnostics.begin("page_image_load", screen: "reader")
+        var result: DiagnosticEvent.Result = .cancelled
+        defer { diagnostics.end(operation, result) }
         if let loaded = await ImageCache.shared.loadForDisplay(
             urlString: page.imageUrl, referer: page.referer, maxPixelWidth: maxPixelWidth, cropBorders: cropBorders
         ) {
+            result = .success
             image = loaded
         } else if !Task.isCancelled {
+            result = .failure
             failed = true
         }
     }

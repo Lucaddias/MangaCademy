@@ -43,6 +43,10 @@ private struct ReaderContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
+    @Environment(\.diagnosticReaderOpening) private var openingFromParent
+    @State private var firstVisiblePage: OperationalDiagnostics.Operation?
+    @State private var diagnosticDisplayID: String?
+    @State private var loadGeneration = 0
     @State var model: ReaderViewModel
     @State private var showControls = true
     // Webtoon
@@ -89,10 +93,16 @@ private struct ReaderContentView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                         Button("Tentar novamente") {
+                            OperationalDiagnostics.shared.activate("reader_retry_chapter")
                             Task { await openChapter(model.startChapterIndex) }
                         }
+                        .diagnosticControl("reader_retry_chapter")
                         .buttonStyle(.borderedProminent)
-                        Button("Fechar") { dismiss() }
+                        Button("Fechar") {
+                            OperationalDiagnostics.shared.activate("reader_close_on_failure")
+                            dismiss()
+                        }
+                        .diagnosticControl("reader_close_on_failure")
                     }
                 } else {
                     content(size: proxy.size)
@@ -145,13 +155,14 @@ private struct ReaderContentView: View {
         .task {
             model.beginSession()
             applyScreenSettings()
-            await openChapter(model.startChapterIndex)
+            await openChapter(model.startChapterIndex, opening: openingFromParent)
             if !model.settings.tapZonesExplained && model.settings.tapZones != .disabled {
                 model.settings.tapZonesExplained = true
                 flashTapZones()
             }
         }
-        .onChange(of: model.position) { _, _ in
+        .onChange(of: model.position) { _, position in
+            if firstVisiblePage != nil, let position { diagnosticDisplayID = position }
             model.positionChanged()
         }
         // Salva a página um instante depois de parar nela (e não a cada página que passa).
@@ -161,7 +172,12 @@ private struct ReaderContentView: View {
             model.saveProgress()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.resumeReadingTime() } else { model.saveProgress() }
+            if phase == .active {
+                model.resumeReadingTime()
+            } else {
+                if phase == .background { finishFirstPage(.abandoned) }
+                model.saveProgress()
+            }
         }
         .onChange(of: model.mode) { _, _ in resetZoom() }
         .onChange(of: model.orientation) { _, _ in applyScreenSettings() }
@@ -172,6 +188,7 @@ private struct ReaderContentView: View {
             model.visitChapter(index)
         }
         .onDisappear {
+            finishFirstPage(.abandoned)
             model.endSession()
             UIApplication.shared.isIdleTimerDisabled = false
             AppDelegate.lockOrientation(.all)
@@ -219,6 +236,7 @@ private struct ReaderContentView: View {
             )
             .presentationDetents([.fraction(0.4)])
         }
+        .diagnosticScreen("reader")
     }
 
     // MARK: - Conteúdo
@@ -279,7 +297,8 @@ private struct ReaderContentView: View {
     private func webtoonItem(_ item: ReaderItem) -> some View {
         switch item {
         case .page(_, let page, _):
-            WebtoonPageView(page: page, cropBorders: model.settings.cropBorders, actions: pageActions)
+            WebtoonPageView(page: page, cropBorders: model.settings.cropBorders, actions: pageActions,
+                            onVisiblePage: pageAppearance(displayID: item.id))
         case .transition(let from, let to):
             transitionView(from: from, to: to)
                 .frame(height: 320)
@@ -322,7 +341,9 @@ private struct ReaderContentView: View {
     private func pagedItem(_ display: ReaderDisplayItem) -> some View {
         if display.items.count == 2 {
             let pages = display.items.compactMap(\.page)
-            SpreadPageView(pages: model.mode.isRightToLeft ? pages.reversed() : pages, cropBorders: model.settings.cropBorders, onTap: handleTap)
+            SpreadPageView(pages: model.mode.isRightToLeft ? pages.reversed() : pages,
+                           cropBorders: model.settings.cropBorders, onTap: handleTap,
+                           onVisiblePage: pageAppearance(displayID: display.id))
         } else {
             switch display.items[0] {
             case .page(_, let page, _):
@@ -334,7 +355,8 @@ private struct ReaderContentView: View {
                     rotateWide: model.settings.rotateWidePages,
                     rightToLeft: model.mode.isRightToLeft,
                     onTap: handleTap,
-                    actions: pageActions
+                    actions: pageActions,
+                    onVisiblePage: pageAppearance(displayID: display.id)
                 )
             case .transition(let from, let to):
                 tappable(transitionView(from: from, to: to))
@@ -376,8 +398,10 @@ private struct ReaderContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Button("Abrir capítulo anterior") {
+                OperationalDiagnostics.shared.activate("reader_open_previous")
                 Task { await openChapter(to, atLastPage: true) }
             }
+            .diagnosticControl("reader_open_previous")
             .buttonStyle(.bordered)
         }
         .foregroundStyle(model.settings.background == .white ? Color.black : Color.white)
@@ -397,6 +421,7 @@ private struct ReaderContentView: View {
         VStack {
             HStack(spacing: 10) {
                 Button {
+                    OperationalDiagnostics.shared.activate("reader_close")
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.left")
@@ -406,6 +431,7 @@ private struct ReaderContentView: View {
                         .background(.ultraThinMaterial.opacity(0.8))
                         .clipShape(Circle())
                 }
+                .diagnosticControl("reader_close")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.mangaTitle)
@@ -427,7 +453,7 @@ private struct ReaderContentView: View {
                 }
 
                 Menu {
-                    Picker("Modo de leitura", selection: Binding(get: { model.mode }, set: { model.setModeOverride($0) })) {
+                    Picker("Modo de leitura", selection: diagnosticBinding(Binding(get: { model.mode }, set: { model.setModeOverride($0) }), "reader_modo_de_leitura")) {
                         ForEach(ReadingMode.allCases) { option in
                             Text(option.title).tag(option)
                         }
@@ -498,7 +524,8 @@ private struct ReaderContentView: View {
         return HStack(spacing: 10) {
             Text("\(model.currentPage)")
                 .frame(minWidth: 24)
-            Slider(value: binding, in: 1...Double(count), step: 1)
+            Slider(value: diagnosticBinding(binding, "reader_page_scrubber"), in: 1...Double(count), step: 1)
+            .diagnosticControl("reader_page_scrubber")
                 .tint(.white)
             Text("\(count)")
                 .frame(minWidth: 24)
@@ -536,15 +563,19 @@ private struct ReaderContentView: View {
 
     private func handleTap(_ point: CGPoint) {
         if showControls {
+            OperationalDiagnostics.shared.activate("reader_tap_hide_controls")
             hideControls()
             return
         }
         switch model.settings.tapZones.action(at: point, inversion: model.settings.tapInversion, mirrored: model.mode.isRightToLeft) {
         case .menu:
+            OperationalDiagnostics.shared.activate("reader_tap_show_controls")
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showControls = true }
         case .next:
+            OperationalDiagnostics.shared.activate("reader_tap_next")
             turnPage(forward: true)
         case .previous:
+            OperationalDiagnostics.shared.activate("reader_tap_previous")
             turnPage(forward: false)
         }
     }
@@ -553,6 +584,7 @@ private struct ReaderContentView: View {
         guard !model.isLoading, model.errorMessage == nil, !model.segments.isEmpty else { return }
         // Por padrão o botão de baixo avança, como rolar a página para baixo.
         let forward = (button == .down) != invertVolumeButtons
+        OperationalDiagnostics.shared.activate(forward ? "reader_volume_next" : "reader_volume_previous")
         guard showControls else {
             turnPage(forward: forward)
             return
@@ -606,12 +638,38 @@ private struct ReaderContentView: View {
         panStart = panX
     }
 
-    private func openChapter(_ index: Int, atLastPage: Bool = false) async {
+    private func openChapter(
+        _ index: Int, atLastPage: Bool = false, opening: OperationalDiagnostics.Operation? = nil
+    ) async {
+        finishFirstPage(.abandoned)
+        loadGeneration += 1
+        let currentLoad = loadGeneration
+        diagnosticDisplayID = nil
+        firstVisiblePage = opening ?? OperationalDiagnostics.shared.begin("chapter_first_visible_page", screen: "reader")
         if model.allChapters.indices.contains(index) {
             edgeHint = nil
             resetZoom()
         }
         await model.openChapter(index, atLastPage: atLastPage)
+        guard currentLoad == loadGeneration else { return }
+        if Task.isCancelled { finishFirstPage(.abandoned) }
+        else if model.errorMessage != nil { finishFirstPage(.failure) }
+        else if firstVisiblePage != nil { diagnosticDisplayID = model.position }
+    }
+
+    private func pageAppearance(displayID: String) -> ((DiagnosticEvent.Result) -> Void)? {
+        guard diagnosticDisplayID == displayID else { return nil }
+        let currentLoad = loadGeneration
+        return { result in
+            guard currentLoad == loadGeneration, scenePhase == .active else { return }
+            finishFirstPage(result)
+        }
+    }
+
+    private func finishFirstPage(_ result: DiagnosticEvent.Result) {
+        guard let operation = firstVisiblePage else { return }
+        firstVisiblePage = nil
+        OperationalDiagnostics.shared.end(operation, result)
     }
 
     private func reloadCurrentChapter() async {
@@ -702,7 +760,8 @@ private struct ChapterTransitionView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                         .multilineTextAlignment(.center)
-                    Button("Tentar novamente", action: onRetry)
+                    Button("Tentar novamente", action: diagnosticAction("reader_retry_next", onRetry))
+                        .diagnosticControl("reader_retry_next")
                         .buttonStyle(.bordered)
                 } else if isLoading {
                     ProgressView()
@@ -711,7 +770,8 @@ private struct ChapterTransitionView: View {
                 Text("Não há próximo capítulo")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button("Fechar leitor", action: onClose)
+                Button("Fechar leitor", action: diagnosticAction("reader_close_at_transition", onClose))
+                    .diagnosticControl("reader_close_at_transition")
                     .buttonStyle(.bordered)
             }
         }

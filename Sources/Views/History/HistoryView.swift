@@ -9,6 +9,7 @@ public struct HistoryView: View {
 
     @Environment(\.modelContext) private var modelContext
 
+    @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var resumingEntry: HistoryEntry?
     @State private var detailWork: UnifiedWork?
     @State private var confirmClear = false
@@ -26,7 +27,11 @@ public struct HistoryView: View {
                             HStack(spacing: Theme.Space.m) {
                                 AsyncMangaCover(urlString: entry.coverUrl, cornerRadius: Theme.Radius.thumb)
                                     .frame(width: 44, height: 66)
-                                    .onTapGesture { openWork(entry) }
+                                    .onTapGesture {
+                                        OperationalDiagnostics.shared.activate("history_work_cover")
+                                        openWork(entry)
+                                    }
+                                    .diagnosticControl("history_work_cover")
 
                                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                                     Text(entry.mangaTitle)
@@ -49,14 +54,16 @@ public struct HistoryView: View {
                             }
                             .padding(.vertical, Theme.Space.xs)
                             .contentShape(Rectangle())
-                            .onTapGesture { resumingEntry = entry }
+                            .onTapGesture { resume(entry, control: "history_resume") }
+                            .diagnosticControl("history_resume")
                             .contextMenu {
                                 Button {
-                                    resumingEntry = entry
+                                    resume(entry, control: "history_menu_resume")
                                 } label: {
                                     Label("Continuar leitura", systemImage: "book")
                                 }
                                 Button {
+                                    OperationalDiagnostics.shared.activate("history_menu_work")
                                     openWork(entry)
                                 } label: {
                                     Label("Ver obra", systemImage: "info.circle")
@@ -82,22 +89,34 @@ public struct HistoryView: View {
                 MangaDetailView(work: work)
             }
             .fullScreenCover(item: $resumingEntry) { entry in
-                HistoryReaderLauncher(entry: entry, onOpenWork: { openWork(entry) })
+                HistoryReaderLauncher(entry: entry, opening: readerOpening, onOpenWork: { openWork(entry) })
             }
             .toolbar {
                 if !historyEntries.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { confirmClear = true } label: { Image(systemName: "trash") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("history_prompt_clear")
+                            confirmClear = true
+                        } label: { Image(systemName: "trash") }
+                        .diagnosticControl("history_prompt_clear")
                             .accessibilityLabel("Limpar histórico")
                     }
                 }
             }
             .confirmationDialog("Limpar todo o histórico?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Limpar", role: .destructive) {
+                    OperationalDiagnostics.shared.activate("history_clear")
                     HistoryViewModel.delete(historyEntries, context: modelContext)
                 }
             }
+            .diagnosticScreen("history")
         }
+    }
+
+    private func resume(_ entry: HistoryEntry, control: StaticString) {
+        OperationalDiagnostics.shared.activate(control)
+        readerOpening = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "history")
+        resumingEntry = entry
     }
 
     private func openWork(_ entry: HistoryEntry) {
@@ -130,6 +149,7 @@ private struct PageProgress: View {
 /// Reabre o leitor no capítulo do histórico, na página onde parou.
 private struct HistoryReaderLauncher: View {
     let entry: HistoryEntry
+    let opening: OperationalDiagnostics.Operation?
     let onOpenWork: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -145,6 +165,7 @@ private struct HistoryReaderLauncher: View {
                 initialChapterIndex: resumed.index,
                 coverUrl: entry.coverUrl
             )
+            .environment(\.diagnosticReaderOpening, opening)
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -159,12 +180,18 @@ private struct HistoryReaderLauncher: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                         HStack {
-                            Button("Fechar") { dismiss() }
+                            Button("Fechar") {
+                                OperationalDiagnostics.shared.activate("history_reader_close")
+                                dismiss()
+                            }
+                            .diagnosticControl("history_reader_close")
                                 .buttonStyle(.bordered)
                             Button("Ver obra") {
+                                OperationalDiagnostics.shared.activate("history_reader_open_work")
                                 dismiss()
                                 onOpenWork()
                             }
+                            .diagnosticControl("history_reader_open_work")
                             .buttonStyle(.borderedProminent)
                         }
                     }
@@ -182,7 +209,11 @@ private struct HistoryReaderLauncher: View {
             .environment(\.colorScheme, .dark)
             .task {
                 await model.resume(entry, context: modelContext)
+                if model.resumed == nil {
+                    OperationalDiagnostics.shared.end(opening, Task.isCancelled ? .abandoned : .unavailable)
+                }
             }
+            .diagnosticScreen("history_reader_loading")
         }
     }
 }

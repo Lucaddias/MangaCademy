@@ -46,6 +46,7 @@ struct SourcesListView: View {
         .sheet(item: $webSource) { target in
             SourceWebView(title: target.title, url: target.url)
         }
+        .diagnosticScreen("sources")
     }
 
     private func row(_ source: MangaSource) -> some View {
@@ -65,20 +66,24 @@ struct SourcesListView: View {
         }
         .swipeActions(edge: .leading) {
             Button(settings.pinnedSources.contains(source.id) ? "Desafixar" : "Fixar", systemImage: "pin") {
+                OperationalDiagnostics.shared.activate("sources_pin_swipe")
                 settings.toggle(source.id, in: \.pinnedSources)
             }
             .tint(Theme.caution)
         }
         .contextMenu {
             Button(settings.pinnedSources.contains(source.id) ? "Desafixar" : "Fixar", systemImage: "pin") {
+                OperationalDiagnostics.shared.activate("sources_pin_menu")
                 settings.toggle(source.id, in: \.pinnedSources)
             }
             if let url = URL(string: source.baseUrl), !source.baseUrl.isEmpty {
                 Button("Abrir no navegador", systemImage: "safari") {
+                    OperationalDiagnostics.shared.activate("sources_open_web")
                     webSource = WebTarget(title: source.name, url: url)
                 }
             }
             Button("Desativar", systemImage: "eye.slash", role: .destructive) {
+                OperationalDiagnostics.shared.activate("sources_disable")
                 settings.disabledSources.insert(source.id)
             }
         }
@@ -139,9 +144,14 @@ struct CatalogSourcePicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Fechar") { dismiss() }
+                Button("Fechar") {
+                    OperationalDiagnostics.shared.activate("source_picker_close")
+                    dismiss()
+                }
+                .diagnosticControl("source_picker_close")
             }
         }
+        .diagnosticScreen("catalog_source_picker")
     }
 
     private func row(_ source: MangaSource) -> some View {
@@ -150,6 +160,7 @@ struct CatalogSourcePicker: View {
 
     private func row(id: String, title: String, detail: String) -> some View {
         Button {
+            OperationalDiagnostics.shared.activate("source_picker_select")
             selection = id
             dismiss()
         } label: {
@@ -167,6 +178,7 @@ struct CatalogSourcePicker: View {
             }
             .contentShape(Rectangle())
         }
+        .diagnosticControl("source_picker_select")
         .buttonStyle(.plain)
         .listRowBackground(Theme.surface)
         .accessibilityAddTraits(selection == id ? .isSelected : [])
@@ -209,12 +221,14 @@ struct SourcesFilterView: View {
             }
             ForEach(grouped.keys.sorted { LanguageOrder.rank($0) < LanguageOrder.rank($1) }, id: \.self) { language in
                 Section {
-                    Toggle(isOn: binding(language, in: \.disabledLanguages)) {
+                    Toggle(isOn: diagnosticBinding(binding(language, in: \.disabledLanguages), "sources_language_enabled")) {
                         Text(LanguageCode.displayName(language)).bold()
                     }
+                    .diagnosticControl("sources_language_enabled")
                     if !settings.disabledLanguages.contains(language) {
                         ForEach(grouped[language]!.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }, id: \.id) { source in
-                            Toggle(source.name, isOn: binding(source.id, in: \.disabledSources))
+                            Toggle(source.name, isOn: diagnosticBinding(binding(source.id, in: \.disabledSources), "sources_source_enabled"))
+                            .diagnosticControl("sources_source_enabled")
                                 .padding(.leading, 12)
                         }
                     }
@@ -224,6 +238,7 @@ struct SourcesFilterView: View {
         .themedList()
         .navigationTitle("Fontes")
         .navigationBarTitleDisplayMode(.inline)
+        .diagnosticScreen("sources_filter")
     }
 
     /// Liga = ativada (não está no conjunto de desativadas).

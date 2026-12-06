@@ -35,11 +35,17 @@ struct TrackingSheet: View {
                         if let record = records.first(where: { $0.trackerId == tracker.id }) {
                             TrackRecordEditor(record: record, tracker: tracker, onError: { message = $0 })
                             Button("Desvincular", role: .destructive) {
+                                OperationalDiagnostics.shared.activate("tracker_unlink")
                                 modelContext.delete(record)
                                 try? modelContext.save()
                             }
+                            .diagnosticControl("tracker_unlink")
                         } else if tracker.isLoggedIn {
-                            Button("Vincular", systemImage: "link") { searching = SearchTarget(tracker: tracker, id: tracker.id) }
+                            Button("Vincular", systemImage: "link") {
+                                OperationalDiagnostics.shared.activate("tracker_link")
+                                searching = SearchTarget(tracker: tracker, id: tracker.id)
+                            }
+                            .diagnosticControl("tracker_link")
                         } else {
                             NavigationLink("Entrar para vincular") { TrackersSettingsView() }
                         }
@@ -50,7 +56,10 @@ struct TrackingSheet: View {
             .navigationTitle("Rastreamento")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("OK") {
+                                                                  OperationalDiagnostics.shared.activate("tracker_close")
+                                                                  dismiss()
+                                                              }.diagnosticControl("tracker_close") }
             }
             .sheet(item: $searching) { target in
                 TrackSearchView(tracker: target.tracker, initialQuery: title) { result in
@@ -58,11 +67,12 @@ struct TrackingSheet: View {
                 }
             }
             .alert("Rastreamento", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("OK") {}
+                Button("OK") { OperationalDiagnostics.shared.activate("tracker_dismiss_error") }
             } message: {
                 Text(message ?? "")
             }
         }
+        .diagnosticScreen("tracking")
     }
 
     private func bind(_ result: TrackSearchResult, tracker: Tracker) {
@@ -107,18 +117,23 @@ private struct TrackRecordEditor: View {
             } else {
                 Text(record.title)
             }
-            Picker("Status", selection: $record.status) {
+            Picker("Status", selection: diagnosticBinding($record.status, "trackings_status")) {
                 ForEach(TrackStatus.allCases) { Text($0.title).tag($0.rawValue) }
             }
-            Stepper(value: $record.lastChapterRead, in: 0...Double(max(record.totalChapters, 100_000))) {
+            .diagnosticControl("trackings_status")
+            Stepper(value: diagnosticBinding($record.lastChapterRead, "trackings_last_chapter_read"), in: 0...Double(max(record.totalChapters, 100_000))) {
                 Text("Capítulo \(Int(record.lastChapterRead))" + (record.totalChapters > 0 ? " de \(record.totalChapters)" : ""))
             }
-            Picker("Nota", selection: $record.score) {
+            .diagnosticControl("trackings_last_chapter_read")
+            Picker("Nota", selection: diagnosticBinding($record.score, "trackings_score")) {
                 Text("Sem nota").tag(0.0)
                 ForEach(tracker.scores.filter { $0 > 0 }, id: \.self) { Text($0.formatted()).tag($0) }
             }
-            DatePicker("Início", selection: Binding(get: { record.startDate ?? Date() }, set: { record.startDate = $0 }), displayedComponents: .date)
-            DatePicker("Fim", selection: Binding(get: { record.finishDate ?? Date() }, set: { record.finishDate = $0 }), displayedComponents: .date)
+            .diagnosticControl("trackings_score")
+            DatePicker("Início", selection: diagnosticBinding(Binding(get: { record.startDate ?? Date() }, set: { record.startDate = $0 }), "trackings_inicio"), displayedComponents: .date)
+            .diagnosticControl("trackings_inicio")
+            DatePicker("Fim", selection: diagnosticBinding(Binding(get: { record.finishDate ?? Date() }, set: { record.finishDate = $0 }), "trackings_fim"), displayedComponents: .date)
+            .diagnosticControl("trackings_fim")
         }
         .onChange(of: record.status) { push() }
         .onChange(of: record.lastChapterRead) { push() }
@@ -152,6 +167,7 @@ private struct TrackSearchView: View {
                 if let error { Text(error).foregroundStyle(Theme.critical).font(.footnote) }
                 ForEach(results) { result in
                     Button {
+                        OperationalDiagnostics.shared.activate("tracker_choose_result")
                         onPick(result)
                         dismiss()
                     } label: {
@@ -167,6 +183,7 @@ private struct TrackSearchView: View {
                             }
                         }
                     }
+                    .diagnosticControl("tracker_choose_result")
                     .buttonStyle(.plain)
                 }
             }
@@ -177,7 +194,10 @@ private struct TrackSearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Título ou id:123")
             .onSubmit(of: .search) { run() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") {
+                                                                  OperationalDiagnostics.shared.activate("tracker_search_cancel")
+                                                                  dismiss()
+                                                              }.diagnosticControl("tracker_search_cancel") }
             }
             .task {
                 if query.isEmpty {
@@ -186,6 +206,7 @@ private struct TrackSearchView: View {
                 }
             }
         }
+        .diagnosticScreen("tracker_search")
     }
 
     private func run() {
@@ -221,11 +242,17 @@ struct TrackersSettingsView: View {
                         Spacer()
                         if tracker.isLoggedIn {
                             Button("Sair", role: .destructive) {
+                                OperationalDiagnostics.shared.activate("tracker_logout")
                                 tracker.logout()
                                 manager.changed()
                             }
+                            .diagnosticControl("tracker_logout")
                         } else if let login = tracker.login {
-                            Button("Entrar") { start(login, tracker: tracker) }
+                            Button("Entrar") {
+                                OperationalDiagnostics.shared.activate("tracker_start_login")
+                                start(login, tracker: tracker)
+                            }
+                            .diagnosticControl("tracker_start_login")
                         } else {
                             Text("Precisa de client ID").font(.caption).foregroundStyle(Theme.inkSecondary)
                         }
@@ -235,8 +262,10 @@ struct TrackersSettingsView: View {
                 Text("AniList precisa de um app registrado em anilist.co/settings/developer com redirecionamento mangacademy://anilist; o ID vai na chave AniListClientID do Info.plist.")
             }
             Section {
-                Toggle("Atualizar ao marcar como lido", isOn: $manager.updateOnRead)
+                Toggle("Atualizar ao marcar como lido", isOn: diagnosticBinding($manager.updateOnRead, "trackings_update_on_read"))
+                .diagnosticControl("trackings_update_on_read")
             }
+            NexusConnectionSection()
         }
         .themedList()
         .navigationTitle("Rastreamento")
@@ -245,10 +274,11 @@ struct TrackersSettingsView: View {
             PasswordLoginView(tracker: target.tracker) { manager.changed() }
         }
         .alert("Rastreamento", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") {}
+            Button("OK") { OperationalDiagnostics.shared.activate("tracker_dismiss_login_error") }
         } message: {
             Text(message ?? "")
         }
+        .diagnosticScreen("trackers_settings")
     }
 
     private func start(_ login: TrackerLogin, tracker: Tracker) {
@@ -263,6 +293,79 @@ struct TrackersSettingsView: View {
                     manager.changed()
                 } catch {
                     if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin { message = error.localizedDescription }
+                }
+            }
+        }
+    }
+}
+
+private struct NexusConnectionSection: View {
+    @AppStorage("nexus.connection.clientID") private var clientID = ""
+    @State private var nexus = NexusConnection.shared
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            if let profile = nexus.profile {
+                LabeledContent("Conta Nexus", value: profile.name)
+                Button("Desconectar", role: .destructive) {
+                    OperationalDiagnostics.shared.activate("tracker_disconnect_catalog")
+                    perform { try await nexus.disconnect() }
+                }
+                .diagnosticControl("tracker_disconnect_catalog")
+            } else {
+                TextField("Client ID do MangaCademy", text: $clientID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Conectar com Nexus") {
+                    OperationalDiagnostics.shared.activate("tracker_connect_catalog")
+                    perform {
+                        let authorization = try NexusConnection.authorization(clientID: clientID)
+                        let callback = try await OAuthSession.start(url: authorization.url, scheme: NexusConnection.callbackURL.scheme!)
+                        try await nexus.connect(authorization, callback: callback)
+                    }
+                }
+                .diagnosticControl("tracker_connect_catalog")
+                .disabled(clientID.trimmed.isEmpty)
+            }
+            if nexus.queuedCount > 0 {
+                LabeledContent("Atividades pendentes", value: "\(nexus.queuedCount)")
+            }
+            if let error = nexus.syncError {
+                Text(error).font(.footnote).foregroundStyle(Theme.inkSecondary)
+                if nexus.profile != nil {
+                    Button("Tentar sincronizar novamente") {
+                        OperationalDiagnostics.shared.activate("tracker_retry_catalog_sync")
+                        nexus.resumeSync()
+                    }
+                    .diagnosticControl("tracker_retry_catalog_sync")
+                }
+            }
+        } header: {
+            Text("Nexus")
+        } footer: {
+            if nexus.profile == nil {
+                Text("Sincroniza favoritos e capítulos lidos a partir da conexão. Cadastre o MangaCademy na Nexus com o redirecionamento \(NexusConnection.callbackURL.absoluteString).")
+            }
+        }
+        .disabled(busy)
+        .alert("Nexus", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { OperationalDiagnostics.shared.activate("tracker_dismiss_connection_error") }
+        } message: {
+            Text(message ?? "")
+        }
+    }
+
+    private func perform(_ operation: @escaping @MainActor () async throws -> Void) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await operation()
+            } catch {
+                if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
+                    message = error.localizedDescription
                 }
             }
         }
@@ -294,16 +397,24 @@ private struct PasswordLoginView: View {
             .navigationTitle(tracker.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") {
+                                                                  OperationalDiagnostics.shared.activate("tracker_cancel_login")
+                                                                  dismiss()
+                                                              }.diagnosticControl("tracker_cancel_login") }
                 ToolbarItem(placement: .confirmationAction) {
                     if isLoading {
                         ProgressView()
                     } else {
-                        Button("Entrar") { submit() }.disabled(username.isEmpty || password.isEmpty)
+                        Button("Entrar") {
+                            OperationalDiagnostics.shared.activate("tracker_submit_login")
+                            submit()
+                        }
+                        .diagnosticControl("tracker_submit_login").disabled(username.isEmpty || password.isEmpty)
                     }
                 }
             }
         }
+        .diagnosticScreen("tracker_login")
     }
 
     private func submit() {
@@ -326,6 +437,7 @@ private struct PasswordLoginView: View {
 @MainActor
 enum OAuthSession {
     private static var current: ASWebAuthenticationSession?
+    private static var currentID: UUID?
     private static let anchor = Anchor()
 
     private final class Anchor: NSObject, ASWebAuthenticationPresentationContextProviding {
@@ -335,13 +447,25 @@ enum OAuthSession {
     }
 
     static func start(url: URL, scheme: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
+        guard current == nil else { throw TrackerError.badResponse("Já existe uma autorização em andamento.") }
+        return try await withCheckedThrowingContinuation { continuation in
+            let id = UUID()
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
-                if let callback { continuation.resume(returning: callback) } else { continuation.resume(throwing: error ?? TrackerError.notLoggedIn) }
+                Task { @MainActor in
+                    guard currentID == id else { return }
+                    current = nil
+                    currentID = nil
+                    if let callback { continuation.resume(returning: callback) } else { continuation.resume(throwing: error ?? TrackerError.notLoggedIn) }
+                }
             }
             session.presentationContextProvider = anchor
             current = session
-            session.start()
+            currentID = id
+            if !session.start() {
+                current = nil
+                currentID = nil
+                continuation.resume(throwing: TrackerError.badResponse("Não foi possível abrir a autorização."))
+            }
         }
     }
 }

@@ -49,6 +49,7 @@ final class BrowseViewModel {
     func reload(sourceId: String?, includeNsfw: Bool, context: ModelContext) {
         let safety = LocalIdentitySafety.Gate(context: context)
         feed.canMergeIdentities = { identities in safety.decide(identities) }
+        feed.onLatestPage = { items in LibraryUpdater.shared.observeRecent(items, context: context) }
         let mode: CatalogFeed.Mode
         if let activeQuery {
             mode = .search(activeQuery)

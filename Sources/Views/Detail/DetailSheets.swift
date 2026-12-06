@@ -16,23 +16,29 @@ struct ChapterOptionsSheet: View {
                     triRow("Baixados", \.downloaded)
                 }
                 Section("Ordenar") {
-                    Picker("Ordem", selection: $flags.sort) {
+                    Picker("Ordem", selection: diagnosticBinding($flags.sort, "detail_sheets_sort")) {
                         ForEach(ChapterListFlags.Sort.allCases) { Text($0.title).tag($0) }
                     }
-                    Toggle("Decrescente", isOn: $flags.descending)
+                    .diagnosticControl("detail_sheets_sort")
+                    Toggle("Decrescente", isOn: diagnosticBinding($flags.descending, "detail_sheets_descending"))
+                    .diagnosticControl("detail_sheets_descending")
                 }
                 Section("Exibição") {
-                    Picker("Nome", selection: $flags.showNumber) {
+                    Picker("Nome", selection: diagnosticBinding($flags.showNumber, "detail_sheets_show_number")) {
                         Text("Nome da fonte").tag(false)
                         Text("Número do capítulo").tag(true)
                     }
-                    Toggle("Esconder capítulos faltando", isOn: $flags.hideMissing)
+                    .diagnosticControl("detail_sheets_show_number")
+                    Toggle("Esconder capítulos faltando", isOn: diagnosticBinding($flags.hideMissing, "detail_sheets_hide_missing"))
+                    .diagnosticControl("detail_sheets_hide_missing")
                 }
                 Section {
                     Button(savedAsDefault ? "Definido como padrão ✓" : "Definir como padrão") {
+                        OperationalDiagnostics.shared.activate("chapter_flags_save_default")
                         ChapterListFlags.globalDefault = flags
                         savedAsDefault = true
                     }
+                    .diagnosticControl("chapter_flags_save_default")
                 } footer: {
                     Text("Obras sem ajuste próprio usam o padrão.")
                 }
@@ -42,10 +48,12 @@ struct ChapterOptionsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .diagnosticScreen("chapter_options")
     }
 
     private func triRow(_ title: String, _ keyPath: WritableKeyPath<ChapterListFlags, TriState>) -> some View {
         Button {
+            OperationalDiagnostics.shared.activate("chapter_flag_cycle")
             flags[keyPath: keyPath] = flags[keyPath: keyPath].next
         } label: {
             HStack {
@@ -54,6 +62,7 @@ struct ChapterOptionsSheet: View {
                 Text(title).foregroundStyle(Theme.ink)
             }
         }
+        .diagnosticControl("chapter_flag_cycle")
     }
 }
 
@@ -69,12 +78,13 @@ struct ScanlatorFilterSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Fonte preferida", selection: $preferredSourceId) {
+                    Picker("Fonte preferida", selection: diagnosticBinding($preferredSourceId, "detail_sheets_preferred_source_id")) {
                         Text("Automática (a mais completa)").tag(String?.none)
                         ForEach(sourceIds, id: \.self) { id in
                             Text(SourceManager.shared.sourceName(id: id)).tag(String?.some(id))
                         }
                     }
+                    .diagnosticControl("detail_sheets_preferred_source_id")
                 } footer: {
                     Text("Quando o mesmo capítulo existe em várias fontes, fica o da fonte preferida.")
                 }
@@ -104,15 +114,17 @@ struct ScanlatorFilterSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .diagnosticScreen("scanlator_filter")
     }
 
     private func toggle(_ title: String, key: String) -> some View {
-        Toggle(title, isOn: Binding(
+        Toggle(title, isOn: diagnosticBinding(Binding(
             get: { !excluded.contains(key) },
             set: { show in
                 if show { excluded.remove(key) } else { excluded.insert(key) }
             }
-        ))
+        ), "detail_sheets_scanlator_enabled"))
+        .diagnosticControl("detail_sheets_scanlator_enabled")
     }
 }
 
@@ -143,6 +155,7 @@ struct ManageSourcesSheet: View {
                         .swipeActions {
                             if model.work.refs.count > 1 {
                                 Button("Separar", role: .destructive) {
+                                    OperationalDiagnostics.shared.activate("sources_confirm_detach")
                                     Task {
                                         await model.detach(refId: ref.id)
                                         onChange()
@@ -152,10 +165,14 @@ struct ManageSourcesSheet: View {
                         }
                         .contextMenu {
                             if ref.coverUrl != nil {
-                                Button { onCoverChange(ref) } label: { Label("Usar esta capa", systemImage: "photo") }
+                                Button {
+                                    OperationalDiagnostics.shared.activate("sources_use_cover")
+                                    onCoverChange(ref)
+                                } label: { Label("Usar esta capa", systemImage: "photo") }
                             }
                             if model.work.refs.count > 1 {
                                 Button(role: .destructive) {
+                                    OperationalDiagnostics.shared.activate("sources_detach")
                                     Task {
                                         await model.detach(refId: ref.id)
                                         onChange()
@@ -187,6 +204,7 @@ struct ManageSourcesSheet: View {
             .navigationTitle("Fontes desta obra")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .diagnosticScreen("manage_sources")
     }
 }
 
@@ -217,6 +235,7 @@ private struct AttachSourceView: View {
         .themedList()
         .searchable(text: $filter, prompt: "Fonte")
         .navigationTitle("Escolha a fonte")
+        .diagnosticScreen("attach_source")
     }
 }
 
@@ -236,6 +255,7 @@ private struct SourceSearchPicker: View {
             if let error { Text(error).foregroundStyle(Theme.critical).font(.caption) }
             ForEach(results) { item in
                 Button {
+                    OperationalDiagnostics.shared.activate("source_search_pick")
                     onPick(WorkSourceRef(sourceId: source.id, sourceName: source.name, remoteUrl: item.remoteUrl, title: item.title, coverUrl: item.coverUrl, languages: item.languages))
                 } label: {
                     HStack(spacing: 12) {
@@ -244,6 +264,7 @@ private struct SourceSearchPicker: View {
                         Text(item.title).foregroundStyle(Theme.ink)
                     }
                 }
+                .diagnosticControl("source_search_pick")
             }
         }
         .themedList()
@@ -255,6 +276,7 @@ private struct SourceSearchPicker: View {
             query = initialQuery
             await search()
         }
+        .diagnosticScreen("source_search_picker")
     }
 
     private func search() async {
@@ -283,17 +305,23 @@ struct NotesEditorSheet: View {
                 .navigationTitle("Notas")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar") {
+                                                                      OperationalDiagnostics.shared.activate("notes_cancel")
+                                                                      dismiss()
+                                                                  }.diagnosticControl("notes_cancel") }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Salvar") {
+                            OperationalDiagnostics.shared.activate("notes_save")
                             manga.notes = text.trimmingCharacters(in: .whitespacesAndNewlines)
                             try? modelContext.save()
                             dismiss()
                         }
+                        .diagnosticControl("notes_save")
                     }
                 }
                 .onAppear { text = manga.notes }
         }
+        .diagnosticScreen("notes_editor")
     }
 }
 
@@ -324,7 +352,10 @@ struct CoverSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Fechar") {
+                                                                  OperationalDiagnostics.shared.activate("cover_close")
+                                                                  dismiss()
+                                                              }.diagnosticControl("cover_close") }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if let image {
                         ShareLink(item: Image(uiImage: image), preview: SharePreview("Capa", image: Image(uiImage: image))) {
@@ -332,11 +363,13 @@ struct CoverSheet: View {
                         }
                         Spacer()
                         Button {
+                            OperationalDiagnostics.shared.activate("cover_save_photo")
                             UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
                             message = "Capa salva em Fotos"
                         } label: {
                             Image(systemName: "square.and.arrow.down")
                         }
+                        .diagnosticControl("cover_save_photo")
                         .accessibilityLabel("Salvar em Fotos")
                     }
                     if let manga {
@@ -348,6 +381,7 @@ struct CoverSheet: View {
                         if manga.customCoverPath != nil {
                             Spacer()
                             Button(role: .destructive) {
+                                OperationalDiagnostics.shared.activate("cover_remove_custom")
                                 CustomCoverStore.remove(manga.customCoverPath)
                                 manga.customCoverPath = nil
                                 try? modelContext.save()
@@ -355,6 +389,7 @@ struct CoverSheet: View {
                             } label: {
                                 Image(systemName: "arrow.uturn.backward")
                             }
+                            .diagnosticControl("cover_remove_custom")
                             .accessibilityLabel("Voltar à capa original")
                         }
                     }
@@ -376,6 +411,7 @@ struct CoverSheet: View {
                 message = "Capa personalizada salva"
             }
         }
+        .diagnosticScreen("cover")
     }
 }
 
@@ -389,6 +425,7 @@ struct SearchResultsView: View {
     @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
     @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @State private var feed = CatalogFeed()
+    @State private var diagnosticSearch = DiagnosticSearch()
 
     private var filter: LanguageFilter { LanguageFilter(rawValue: filterRaw) ?? .portuguese }
 
@@ -406,7 +443,9 @@ struct SearchResultsView: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 105, maximum: 130), spacing: 14)], spacing: 16) {
                 ForEach(feed.works) { work in
-                    NavigationLink(value: work) {
+                    NavigationLink {
+                        MangaDetailView(work: work).modifier(DiagnosticLinkArrival(action: diagnosticSearch.openedWork))
+                    } label: {
                         MangaGridItem(work: work, filter: filter)
                     }
                     .buttonStyle(.plain)
@@ -441,9 +480,20 @@ struct SearchResultsView: View {
         }
         .onChange(of: showNsfw) { _, _ in reload() }
         .onChange(of: blockAdult) { _, _ in reload() }
+        .onAppear { diagnosticSearch.reappear() }
+        .onDisappear { diagnosticSearch.leave() }
+        .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
+        .diagnosticScreen("search_results")
+    }
+
+    private var diagnosticLoadResult: DiagnosticEvent.Result? {
+        if !feed.works.isEmpty { return .success }
+        guard feed.isExhausted else { return nil }
+        return feed.respondingSources == 0 && feed.failedSources > 0 ? .failure : .empty
     }
 
     private func reload() {
+        diagnosticSearch.start(screen: "search_results", search: !isTag)
         Self.configureSafety(feed, context: modelContext)
         feed.reset(filter: .all, mode: isTag ? .popular : .search(query), includeNsfw: showNsfw)
     }

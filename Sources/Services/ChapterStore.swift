@@ -44,8 +44,9 @@ enum ChapterStore {
 
     /// Marca como lido/não lido. Ao desmarcar, desmarca também o mesmo capítulo vindo de outras
     /// fontes (mesmo idioma e número), senão ele continuaria aparecendo como lido.
-    static func setRead(_ read: Bool, chapter: SourceChapterItem, mangaId: String, context: ModelContext) {
+    static func setRead(_ read: Bool, chapter: SourceChapterItem, mangaId: String, mangaTitle: String? = nil, context: ModelContext) {
         let record = ensureRecord(for: chapter, mangaId: mangaId, context: context)
+        let newlyRead = read && !record.isRead
         record.isRead = read
         if read {
             record.lastReadDate = Date()
@@ -56,17 +57,20 @@ enum ChapterStore {
             }
         }
         refreshUnreadCount(mangaId: mangaId, context: context)
-        try? context.save()
+        if (try? context.save()) != nil, newlyRead {
+            syncRead([chapter.chapterNumber], mangaId: mangaId, mangaTitle: mangaTitle, context: context)
+        }
         if read { TrackerManager.shared.chapterRead(chapter.chapterNumber, mangaId: mangaId, context: context) }
     }
 
     /// Marca vários capítulos de uma vez ("Marcar todos como lidos", seleção), salvando uma vez só.
     /// Ao desmarcar, desmarca também os mesmos capítulos vindos de outras fontes.
-    static func setRead(_ read: Bool, chapters: [SourceChapterItem], mangaId: String, context: ModelContext) {
+    static func setRead(_ read: Bool, chapters: [SourceChapterItem], mangaId: String, mangaTitle: String? = nil, context: ModelContext) {
         guard !chapters.isEmpty else { return }
         let existing = records(mangaId: mangaId, context: context)
         let byId = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let now = Date()
+        var newlyRead: [Double] = []
         for chapter in chapters {
             let id = Chapter.storageId(mangaId: mangaId, sourceId: chapter.sourceId, remoteUrl: chapter.remoteUrl)
             // Sem registro = nunca foi lido: não precisa criar um só para desmarcar
@@ -74,7 +78,10 @@ enum ChapterStore {
             let record = byId[id] ?? insertRecord(for: chapter, mangaId: mangaId, context: context)
             if record.isRead != read {
                 record.isRead = read
-                if read { record.lastReadDate = now }
+                if read {
+                    record.lastReadDate = now
+                    newlyRead.append(chapter.chapterNumber)
+                }
             }
         }
         if !read {
@@ -84,7 +91,9 @@ enum ChapterStore {
             }
         }
         refreshUnreadCount(mangaId: mangaId, context: context)
-        try? context.save()
+        if (try? context.save()) != nil {
+            syncRead(newlyRead, mangaId: mangaId, mangaTitle: mangaTitle, context: context)
+        }
         if read, let highest = chapters.map(\.chapterNumber).max() {
             TrackerManager.shared.chapterRead(highest, mangaId: mangaId, context: context)
         }
@@ -121,14 +130,37 @@ enum ChapterStore {
         manga: Manga,
         context: ModelContext,
         now: Date = Date(),
-        save: Bool = true
+        save: Bool = true,
+        baselineOnly: Bool = false
     ) -> Set<String> {
-        let existing = records(mangaId: manga.id, context: context)
+        guard let newIds = try? mergeChapters(chaptersByLanguage, manga: manga, context: context, now: now, baselineOnly: baselineOnly) else { return [] }
+        if save, context.hasChanges { try? context.save() }
+        return newIds
+    }
+
+    /// Lê e altera os modelos apenas no executor do contexto recebido.
+    nonisolated static func mergeChapters(
+        _ chaptersByLanguage: [String: [SourceChapterItem]],
+        manga: Manga,
+        context: ModelContext,
+        now: Date,
+        baselineOnly: Bool = false
+    ) throws -> Set<String> {
+        let mangaId = manga.id
+        let existing = try context.fetch(FetchDescriptor<Chapter>(predicate: #Predicate { $0.mangaId == mangaId }))
         var byId = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var knownKeys = Set(existing.map(progressKey))
         var newIds = Set<String>()
-        let isFirstSync = !existing.contains { $0.dateFetch != nil }
+        let isFirstSync = baselineOnly || !existing.contains { $0.dateFetch != nil }
         let baseline = min(manga.favoriteAt ?? now, now)
+
+        func isPublishedAfterFavorite(_ uploadDate: Date?) -> Bool {
+            guard !baselineOnly,
+                  let favoriteAt = manga.favoriteAt,
+                  now.timeIntervalSince(favoriteAt) > 300,
+                  let uploadDate else { return false }
+            return uploadDate > favoriteAt.addingTimeInterval(60) && uploadDate <= now.addingTimeInterval(3_600)
+        }
 
         for list in chaptersByLanguage.values {
             for item in list {
@@ -144,7 +176,16 @@ enum ChapterStore {
                     if record.orderIndex != item.orderIndex { record.orderIndex = item.orderIndex }
                     if record.language != item.language { record.language = item.language }
                     if record.mangaRemoteUrl != item.mangaRemoteUrl { record.mangaRemoteUrl = item.mangaRemoteUrl }
-                    if record.dateFetch == nil { record.dateFetch = baseline }
+                    if record.dateFetch == nil {
+                        record.dateFetch = isPublishedAfterFavorite(item.uploadDate) ? now : baseline
+                    } else if !baselineOnly,
+                              let favoriteAt = manga.favoriteAt,
+                              let fetched = record.dateFetch,
+                              fetched <= favoriteAt.addingTimeInterval(1),
+                              isPublishedAfterFavorite(item.uploadDate),
+                              let upload = item.uploadDate {
+                        record.dateFetch = upload
+                    }
                 } else {
                     record = Chapter(
                         mangaId: manga.id,
@@ -158,7 +199,7 @@ enum ChapterStore {
                         language: item.language,
                         mangaRemoteUrl: item.mangaRemoteUrl
                     )
-                    let isNew = !isFirstSync && !knownKeys.contains(key)
+                    let isNew = !knownKeys.contains(key) && (!isFirstSync || isPublishedAfterFavorite(item.uploadDate))
                     record.dateFetch = isNew ? now : baseline
                     context.insert(record)
                     record.manga = manga
@@ -172,14 +213,11 @@ enum ChapterStore {
         let allRecords = Array(byId.values)
         refreshUnreadCount(manga: manga, records: allRecords)
         refreshStats(manga: manga, records: allRecords, now: now)
-        if save, context.hasChanges {
-            try? context.save()
-        }
         return newIds
     }
 
     /// Números usados para ordenar a biblioteca e prever o próximo capítulo.
-    static func refreshStats(manga: Manga, records: [Chapter], now: Date = Date()) {
+    nonisolated static func refreshStats(manga: Manga, records: [Chapter], now: Date = Date()) {
         let language = manga.preferredLanguage ?? mostCommonLanguage(records)
         let inLanguage = records.filter { ($0.language ?? "all") == (language ?? "all") }
         let count = Set(inLanguage.map(progressKey)).count
@@ -190,32 +228,54 @@ enum ChapterStore {
         if let newest = records.compactMap(\.dateFetch).max(), newest > (manga.favoriteAt ?? .distantPast) {
             manga.lastUpdated = newest
         }
-        manga.nextUpdateAt = UpdateSchedule.nextUpdate(uploadDates: inLanguage.compactMap(\.uploadDate), now: now)
+        let next = UpdateSchedule.nextUpdate(uploadDates: inLanguage.compactMap(\.uploadDate), now: now)
+        if manga.nextUpdateAt != next { manga.nextUpdateAt = next }
     }
 
     /// Marca todos os capítulos salvos da obra como lidos ou não lidos.
     static func setAllRead(_ read: Bool, mangaId: String, context: ModelContext) {
+        var newlyRead: [Double] = []
         for record in records(mangaId: mangaId, context: context) where record.isRead != read {
             record.isRead = read
-            if read { record.lastReadDate = Date() }
+            if read {
+                record.lastReadDate = Date()
+                newlyRead.append(record.chapterNumber)
+            }
         }
         refreshUnreadCount(mangaId: mangaId, context: context)
-        try? context.save()
+        if (try? context.save()) != nil {
+            syncRead(newlyRead, mangaId: mangaId, context: context)
+        }
     }
 
     /// Marca como lidos todos os capítulos antes deste na ordem de leitura (números menores).
-    static func markPreviousRead(before chapter: SourceChapterItem, in list: [SourceChapterItem], mangaId: String, context: ModelContext) {
+    static func markPreviousRead(before chapter: SourceChapterItem, in list: [SourceChapterItem], mangaId: String, mangaTitle: String? = nil, context: ModelContext) {
         guard let index = list.firstIndex(where: { $0.id == chapter.id }) else { return }
+        var newlyRead: [Double] = []
         // A lista está do mais novo para o mais antigo: os anteriores vêm depois.
         for item in list[(index + 1)...] {
             let record = ensureRecord(for: item, mangaId: mangaId, context: context)
             if !record.isRead {
                 record.isRead = true
                 record.lastReadDate = Date()
+                newlyRead.append(item.chapterNumber)
             }
         }
         refreshUnreadCount(mangaId: mangaId, context: context)
-        try? context.save()
+        if (try? context.save()) != nil {
+            syncRead(newlyRead, mangaId: mangaId, mangaTitle: mangaTitle, context: context)
+        }
+    }
+
+    private static func syncRead(_ numbers: [Double], mangaId: String, mangaTitle: String? = nil, context: ModelContext) {
+        let nexus = NexusConnection.shared
+        guard !numbers.isEmpty, nexus.profile != nil else { return }
+        let descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == mangaId })
+        if let manga = try? context.fetch(descriptor).first {
+            nexus.chaptersRead(numbers, work: .init(manga))
+        } else if let mangaTitle {
+            nexus.chaptersRead(numbers, work: .init(title: mangaTitle))
+        }
     }
 
     /// Lista salva de uma obra da biblioteca no idioma dela, sem repetição, do mais novo para o
@@ -228,7 +288,7 @@ enum ChapterStore {
         return (byLanguage[language] ?? byLanguage.values.first ?? []).filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
     }
 
-    static func item(from record: Chapter) -> SourceChapterItem {
+    nonisolated static func item(from record: Chapter) -> SourceChapterItem {
         SourceChapterItem(
             remoteUrl: record.remoteUrl,
             name: record.name,
@@ -256,7 +316,7 @@ enum ChapterStore {
         refreshUnreadCount(manga: manga, records: records(mangaId: manga.id, context: context))
     }
 
-    static func refreshUnreadCount(manga: Manga, records: [Chapter]) {
+    nonisolated static func refreshUnreadCount(manga: Manga, records: [Chapter]) {
         let count = unreadCount(records, language: manga.preferredLanguage)
         if manga.unreadCount != count { manga.unreadCount = count }
     }
@@ -264,7 +324,7 @@ enum ChapterStore {
     /// Capítulos não lidos no idioma escolhido para a obra (sem a escolha, no idioma com mais
     /// capítulos). O mesmo número vindo de várias fontes conta uma vez, e conta como lido se
     /// qualquer uma delas foi lida.
-    static func unreadCount(_ records: [Chapter], language: String?) -> Int {
+    nonisolated static func unreadCount(_ records: [Chapter], language: String?) -> Int {
         let language = language ?? mostCommonLanguage(records)
         var readByKey: [String: Bool] = [:]
         for record in records where (record.language ?? "all") == (language ?? "all") {
@@ -274,7 +334,7 @@ enum ChapterStore {
         return readByKey.values.filter { !$0 }.count
     }
 
-    private static func mostCommonLanguage(_ records: [Chapter]) -> String? {
+    nonisolated private static func mostCommonLanguage(_ records: [Chapter]) -> String? {
         var counts: [String: Int] = [:]
         for record in records { counts[record.language ?? "all", default: 0] += 1 }
         let best = counts.max { a, b in a.value == b.value ? a.key > b.key : a.value < b.value }?.key

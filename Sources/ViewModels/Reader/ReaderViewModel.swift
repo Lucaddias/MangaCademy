@@ -210,11 +210,16 @@ final class ReaderViewModel {
     // MARK: - Carregamento
 
     func openChapter(_ index: Int, atLastPage: Bool = false) async {
+        let diagnostics = OperationalDiagnostics.shared
+        let operation = diagnostics.begin("chapter_page_list", screen: "reader")
+        var result: DiagnosticEvent.Result = .abandoned
+        defer { diagnostics.end(operation, result) }
         // Ao trocar de capítulo, guarda onde o anterior parou.
         saveProgress()
         prefetchTask?.cancel()
         prefetchTask = nil
         guard allChapters.indices.contains(index) else {
+            result = .unavailable
             errorMessage = "Capítulo indisponível"
             isLoading = false
             return
@@ -236,6 +241,7 @@ final class ReaderViewModel {
             let saved = ChapterStore.record(for: allChapters[index], mangaId: mangaId, context: modelContext)
             let resume = atLastPage ? segment.pages.count
                 : saved.map { $0.isRead ? 1 : min(max($0.lastPageRead, 1), segment.pages.count) } ?? 1
+            result = .success
             segments = [segment]
             lastChapterIndex = index
             position = displayId(page: resume, chapterIndex: index)
@@ -245,6 +251,7 @@ final class ReaderViewModel {
             markReadIfFinished()
             prefetchAhead()
         } catch {
+            result = .classify(error)
             errorMessage = "Falha ao carregar páginas: \(error.localizedDescription)"
             isLoading = false
         }
@@ -263,14 +270,20 @@ final class ReaderViewModel {
         loadingNextIndex = next
         nextLoadError = nil
         Task {
+            let diagnostics = OperationalDiagnostics.shared
+            let operation = diagnostics.begin("next_chapter_page_list", screen: "reader")
+            var result: DiagnosticEvent.Result = .abandoned
+            defer { diagnostics.end(operation, result) }
             do {
                 let segment = try await loadSegment(next)
                 if readerActive && segments.last?.chapterIndex == last.chapterIndex {
+                    result = .success
                     segments.append(segment)
                 } else {
                     discardUnprotectedCache(next)
                 }
             } catch {
+                result = .classify(error)
                 nextLoadError = error.localizedDescription
             }
             loadingNextIndex = nil
@@ -378,7 +391,7 @@ final class ReaderViewModel {
         guard !incognito else { return }
         let ch = allChapters[index]
         guard ChapterStore.record(for: ch, mangaId: mangaId, context: modelContext)?.isRead != true else { return }
-        ChapterStore.setRead(true, chapter: ch, mangaId: mangaId, context: modelContext)
+        ChapterStore.setRead(true, chapter: ch, mangaId: mangaId, mangaTitle: mangaTitle, context: modelContext)
     }
 
     private func discardUnprotectedCache(_ index: Int) {

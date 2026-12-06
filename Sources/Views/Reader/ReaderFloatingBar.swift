@@ -37,6 +37,7 @@ public struct ReaderFloatingBar: View {
         HStack(spacing: 0) {
             // 1. Previous Chapter (<)
             BarIconButton(
+                diagnosticID: "reader_bar_previous",
                 systemName: "chevron.left",
                 isEnabled: hasPrevious,
                 action: onPrevious
@@ -44,36 +45,42 @@ public struct ReaderFloatingBar: View {
             
             // 2. Chapters List Sheet (≡)
             BarIconButton(
+                diagnosticID: "reader_bar_chapters",
                 systemName: "list.bullet",
                 action: onOpenChaptersList
             )
             
             // 3. Settings (⚙)
             BarIconButton(
+                diagnosticID: "reader_bar_settings",
                 systemName: "gearshape",
                 action: onOpenSettings
             )
             
             // 4. Comments / Info (💬)
             BarIconButton(
+                diagnosticID: "reader_bar_info",
                 systemName: "bubble.left",
                 action: onOpenComments
             )
             
             // 5. Warning / Reload (⚠)
             BarIconButton(
+                diagnosticID: "reader_bar_reload",
                 systemName: "exclamationmark.triangle",
                 action: onReportOrReload
             )
             
             // 6. Scroll to Top (↑)
             BarIconButton(
+                diagnosticID: "reader_bar_scroll_top",
                 systemName: "arrow.up",
                 action: onScrollToTop
             )
             
             // 7. Next Chapter (>)
             BarIconButton(
+                diagnosticID: "reader_bar_next",
                 systemName: "chevron.right",
                 isEnabled: hasNext,
                 action: onNext
@@ -95,6 +102,7 @@ public struct ReaderFloatingBar: View {
 }
 
 private struct BarIconButton: View {
+    let diagnosticID: StaticString
     let systemName: String
     var isEnabled: Bool = true
     let action: () -> Void
@@ -102,6 +110,7 @@ private struct BarIconButton: View {
     var body: some View {
         Button(action: {
             guard isEnabled else { return }
+            OperationalDiagnostics.shared.activate(diagnosticID)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
         }) {
@@ -112,6 +121,7 @@ private struct BarIconButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .diagnosticControl(diagnosticID)
         .disabled(!isEnabled)
     }
 }

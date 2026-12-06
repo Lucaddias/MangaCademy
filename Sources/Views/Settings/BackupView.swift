@@ -13,14 +13,22 @@ struct BackupView: View {
         @Bindable var settings = model.settings
         Form {
             Section {
-                Button("Criar backup") { model.createBackup(context: modelContext) }
-                Button("Restaurar backup") { importing = true }
+                Button("Criar backup") {
+                    OperationalDiagnostics.shared.activate("backup_create")
+                    model.createBackup(context: modelContext)
+                }
+                .diagnosticControl("backup_create")
+                Button("Restaurar backup") {
+                    OperationalDiagnostics.shared.activate("backup_import")
+                    importing = true
+                }
+                .diagnosticControl("backup_import")
             } footer: {
                 Text("Restaurar mescla com o que já existe: fica o maior progresso de cada capítulo. Aceita backups do MangaCademy (.mcbackup) e do Mihon/Tachiyomi (.tachibk).")
             }
 
             Section {
-                Picker("Backup automático", selection: $settings.intervalHours) {
+                Picker("Backup automático", selection: diagnosticBinding($settings.intervalHours, "backup_interval_hours")) {
                     Text("Desligado").tag(0)
                     Text("A cada 6 horas").tag(6)
                     Text("A cada 12 horas").tag(12)
@@ -28,12 +36,18 @@ struct BackupView: View {
                     Text("A cada 2 dias").tag(48)
                     Text("Semanal").tag(24 * 7)
                 }
-                Stepper("Manter \(settings.keepCount) backups", value: $settings.keepCount, in: 1...10)
+                .diagnosticControl("backup_interval_hours")
+                Stepper("Manter \(settings.keepCount) backups", value: diagnosticBinding($settings.keepCount, "backup_keep_count"), in: 1...10)
+                .diagnosticControl("backup_keep_count")
                 if let last = settings.lastAutomatic {
                     LabeledContent("Último", value: last.formatted(date: .abbreviated, time: .shortened))
                 }
                 ForEach(model.automaticBackups, id: \.self) { url in
-                    Button(url.deletingPathExtension().lastPathComponent) { model.load(url) }
+                    Button(url.deletingPathExtension().lastPathComponent) {
+                        OperationalDiagnostics.shared.activate("backup_open_local")
+                        model.load(url)
+                    }
+                    .diagnosticControl("backup_open_local")
                 }
             } header: {
                 Text("Automático")
@@ -43,8 +57,10 @@ struct BackupView: View {
 
             Section("Exportar") {
                 Button("Lista da biblioteca (CSV)") {
+                    OperationalDiagnostics.shared.activate("backup_export_csv")
                     model.exportCSV(context: modelContext)
                 }
+                .diagnosticControl("backup_export_csv")
             }
         }
         .themedList()
@@ -56,16 +72,18 @@ struct BackupView: View {
         }
         .confirmationDialog("Restaurar backup?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }), titleVisibility: .visible, presenting: model.pending) { item in
             Button("Restaurar \(item.backup.mangas.count) obras") {
+                OperationalDiagnostics.shared.activate("backup_confirm_restore")
                 model.restore(item, context: modelContext)
             }
         } message: { item in
             Text("Backup \(item.source) de \(item.backup.createdAt.formatted(date: .abbreviated, time: .shortened)).")
         }
         .alert("Backup", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
-            Button("OK") {}
+            Button("OK") { OperationalDiagnostics.shared.activate("backup_acknowledge") }
         } message: {
             Text(model.message ?? "")
         }
+        .diagnosticScreen("backup")
     }
 
 }

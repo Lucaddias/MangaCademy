@@ -7,7 +7,19 @@ import Observation
 final class AppNavigation {
     static let shared = AppNavigation()
 
-    enum Tab: Hashable { case library, updates, history, browse, settings }
+    enum Tab: CaseIterable, Hashable {
+        case library, updates, history, browse, settings
+
+        var diagnosticControlID: StaticString {
+            switch self {
+            case .library: "tab_library"
+            case .updates: "tab_updates"
+            case .history: "tab_history"
+            case .browse: "tab_browse"
+            case .settings: "tab_settings"
+            }
+        }
+    }
 
     var tab: Tab = .library
     /// Obra a abrir na biblioteca (Spotlight, link `mangacademy://obra/...`).

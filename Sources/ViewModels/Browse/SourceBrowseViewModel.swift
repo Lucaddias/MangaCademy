@@ -18,6 +18,7 @@ final class SourceBrowseViewModel {
     private(set) var hasNext = true
     private(set) var isLoading = false
     private(set) var error: Error?
+    var onLatestPage: (([SourceMangaItem]) -> Void)?
 
     private var page = 0
     private var generation = 0
@@ -77,6 +78,7 @@ final class SourceBrowseViewModel {
                     result = try await source.fetchPopular(page: next)
                 }
                 guard current == generation else { return }
+                if query == nil, mode == .latest { onLatestPage?(result.items) }
                 let known = Set(works.map(\.id))
                 let fallback = source.language == "all" ? [] : [source.language]
                 let new = result.items.compactMap { item -> UnifiedWork? in

@@ -53,9 +53,9 @@ final class AppSettings {
 
 /// Tranca o app com biometria e esconde o conteúdo no seletor de apps.
 struct AppLockModifier: ViewModifier {
+    @Binding var locked: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings = AppSettings.shared
-    @State private var locked = AppSettings.shared.lockEnabled
     @State private var leftAt: Date?
     @State private var authenticating = false
 
@@ -89,11 +89,16 @@ struct AppLockModifier: ViewModifier {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill").font(.largeTitle)
             Text("MangaCademy está bloqueado").font(.headline)
-            Button("Desbloquear") { authenticate() }
+            Button("Desbloquear") {
+                OperationalDiagnostics.shared.activate("unlock_app")
+                authenticate()
+            }
+            .diagnosticControl("unlock_app")
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
+        .diagnosticScreen("app_locked")
     }
 
     private func authenticate() {

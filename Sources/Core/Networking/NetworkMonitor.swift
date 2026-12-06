@@ -28,11 +28,11 @@ public final class NetworkMonitor: @unchecked Sendable {
         return path?.status != .unsatisfied
     }
 
-    /// Wi‑Fi ou cabo (sem dados móveis nem conexão limitada).
+    /// Wi‑Fi ou cabo (sem dados móveis; permite Wi‑Fi com Modo de Economia de Dados).
     public var isOnWifi: Bool {
         lock.lock()
         defer { lock.unlock() }
         guard let path else { return true }
-        return path.status == .satisfied && !path.isExpensive && !path.isConstrained
+        return path.status == .satisfied && !path.isExpensive
     }
 }

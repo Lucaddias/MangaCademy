@@ -16,30 +16,35 @@ public struct WebtoonPageView: View {
     let page: SourcePageItem
     var cropBorders = false
     var actions: ReaderPageActions?
+    var onVisiblePage: ((DiagnosticEvent.Result) -> Void)? = nil
 
     @State private var loader = ReaderPageLoader()
 
     public var body: some View {
         Group {
             if let image = loader.image {
-                if image.tiles.isEmpty {
-                    Image(uiImage: image.image)
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(image.tiles.indices, id: \.self) { index in
-                            Image(uiImage: image.tiles[index])
-                                .resizable()
-                                .scaledToFit()
+                Group {
+                    if image.tiles.isEmpty {
+                        Image(uiImage: image.image)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(image.tiles.indices, id: \.self) { index in
+                                Image(uiImage: image.tiles[index])
+                                    .resizable()
+                                    .scaledToFit()
+                            }
                         }
                     }
                 }
+                .reportVisiblePage(.success, action: onVisiblePage)
             } else if loader.failed {
                 ReaderPageError(pageNumber: page.pageNumber) {
                     Task { await loader.load(page, maxPixelWidth: readerScreenPixelWidth, cropBorders: cropBorders) }
                 }
                 .frame(height: 250)
+                .reportVisiblePage(.failure, action: onVisiblePage)
             } else {
                 ReaderPagePlaceholder(page: page)
             }
@@ -94,7 +99,8 @@ struct ReaderPageError: View {
             Text("Erro ao carregar página \(pageNumber)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button("Tentar novamente", action: retry)
+            Button("Tentar novamente", action: diagnosticAction("reader_retry_page", retry))
+                .diagnosticControl("reader_retry_page")
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
         }
@@ -120,12 +126,14 @@ struct ReaderPageMenu: View {
             Label("Compartilhar", systemImage: "square.and.arrow.up")
         }
         Button {
+            OperationalDiagnostics.shared.activate("reader_save_page")
             UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
             actions.onSaved("Página salva em Fotos")
         } label: {
             Label("Salvar em Fotos", systemImage: "square.and.arrow.down")
         }
         Button {
+            OperationalDiagnostics.shared.activate("reader_copy_page")
             UIPasteboard.general.image = image
             actions.onSaved("Página copiada")
         } label: {
@@ -133,6 +141,7 @@ struct ReaderPageMenu: View {
         }
         if let setAsCover = actions.setAsCover {
             Button {
+                OperationalDiagnostics.shared.activate("reader_set_page_cover")
                 setAsCover(image)
             } label: {
                 Label("Definir como capa", systemImage: "photo")
@@ -153,6 +162,7 @@ struct PagedPageView: View {
     let rightToLeft: Bool
     let onTap: (CGPoint) -> Void
     var actions: ReaderPageActions?
+    var onVisiblePage: ((DiagnosticEvent.Result) -> Void)? = nil
 
     @State private var loader = ReaderPageLoader()
 
@@ -167,6 +177,7 @@ struct PagedPageView: View {
                         zoomStart: zoomStart == .automatic ? (rightToLeft ? .right : .left) : zoomStart,
                         onTap: onTap
                     )
+                    .reportVisiblePage(.success, action: onVisiblePage)
                     .contextMenu {
                         if let actions {
                             ReaderPageMenu(image: image.image, page: page, actions: actions)
@@ -176,6 +187,7 @@ struct PagedPageView: View {
                     ReaderPageError(pageNumber: page.pageNumber) {
                         Task { await loader.load(page, maxPixelWidth: readerScreenPixelWidth, cropBorders: cropBorders) }
                     }
+                    .reportVisiblePage(.failure, action: onVisiblePage)
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -197,12 +209,13 @@ struct SpreadPageView: View {
     let pages: [SourcePageItem]
     let cropBorders: Bool
     let onTap: (CGPoint) -> Void
+    var onVisiblePage: ((DiagnosticEvent.Result) -> Void)? = nil
 
     var body: some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
                 ForEach(pages) { page in
-                    SpreadHalf(page: page, cropBorders: cropBorders)
+                    SpreadHalf(page: page, cropBorders: cropBorders, onVisiblePage: onVisiblePage)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -216,12 +229,14 @@ struct SpreadPageView: View {
     private struct SpreadHalf: View {
         let page: SourcePageItem
         let cropBorders: Bool
+        let onVisiblePage: ((DiagnosticEvent.Result) -> Void)?
         @State private var loader = ReaderPageLoader()
 
         var body: some View {
             Group {
                 if let image = loader.image {
                     Image(uiImage: image.image).resizable().scaledToFit()
+                        .reportVisiblePage(.success, action: onVisiblePage)
                 } else {
                     ProgressView()
                 }
@@ -230,6 +245,17 @@ struct SpreadPageView: View {
             .task(id: page.imageUrl) {
                 await loader.load(page, maxPixelWidth: readerScreenPixelWidth / 2, cropBorders: cropBorders)
             }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func reportVisiblePage(_ result: DiagnosticEvent.Result, action: ((DiagnosticEvent.Result) -> Void)?) -> some View {
+        if let action {
+            onDiagnosticVisibility { visible in if visible { action(result) } }
+        } else {
+            self
         }
     }
 }

@@ -16,21 +16,33 @@ struct TagChipsBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.s) {
-                Button { showPicker = true } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("tags_open_picker")
+                    showPicker = true
+                } label: {
                     Chip(title: "Tags", count: selection.isEmpty ? nil : selection.count, systemImage: "tag")
                 }
+                .diagnosticControl("tags_open_picker")
 
                 ForEach(selection.sorted(by: { label(for: $0) < label(for: $1) }), id: \.self) { key in
-                    Button { selection.remove(key) } label: {
+                    Button {
+                        OperationalDiagnostics.shared.activate("tags_remove")
+                        selection.remove(key)
+                    } label: {
                         Chip(title: label(for: key), isSelected: true, removable: true)
                     }
+                    .diagnosticControl("tags_remove")
                     .accessibilityLabel("Remover tag \(label(for: key))")
                 }
 
                 ForEach(suggested) { tag in
-                    Button { selection.insert(tag.key) } label: {
+                    Button {
+                        OperationalDiagnostics.shared.activate("tags_select")
+                        selection.insert(tag.key)
+                    } label: {
                         Chip(title: tag.label, muted: true)
                     }
+                    .diagnosticControl("tags_select")
                 }
             }
             .buttonStyle(.plain)
@@ -41,7 +53,11 @@ struct TagChipsBar: View {
                 TagPickerList(tags: tags, selection: $selection)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("OK") { showPicker = false }
+                            Button("OK") {
+                                OperationalDiagnostics.shared.activate("tags_done")
+                                showPicker = false
+                            }
+                            .diagnosticControl("tags_done")
                         }
                     }
             }
@@ -116,14 +132,20 @@ struct TagPickerList: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Limpar") { selection.removeAll() }
+                Button("Limpar") {
+                    OperationalDiagnostics.shared.activate("tags_clear")
+                    selection.removeAll()
+                }
+                .diagnosticControl("tags_clear")
                     .disabled(selection.isEmpty)
             }
         }
+        .diagnosticScreen("tag_picker")
     }
 
     private func row(label: String, key: String, count: Int?) -> some View {
         Button {
+            OperationalDiagnostics.shared.activate("tag_picker_toggle")
             if selection.contains(key) { selection.remove(key) } else { selection.insert(key) }
         } label: {
             HStack {
@@ -138,6 +160,7 @@ struct TagPickerList: View {
                 }
             }
         }
+        .diagnosticControl("tag_picker_toggle")
         .tint(Theme.ink)
         .accessibilityAddTraits(selection.contains(key) ? .isSelected : [])
     }

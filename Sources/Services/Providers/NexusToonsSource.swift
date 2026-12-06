@@ -7,7 +7,7 @@ public final class NexusToonsSource: MangaSource {
     public let language: String = "pt-BR"
     public let baseUrl: String = "https://nexustoons.com"
 
-    private let pageSize = 30
+    private let pageSize = 20
     private let http = HTTPClient.shared
     private let crypto = OrionCrypto.shared
 

@@ -22,14 +22,19 @@ struct CategoryManagerView: View {
             }
             ForEach(categories) { category in
                 Button {
+                    OperationalDiagnostics.shared.activate("category_edit")
                     name = category.name
                     editing = category
                 } label: {
                     Label(category.name, systemImage: "folder")
                         .foregroundStyle(Theme.ink)
                 }
+                .diagnosticControl("category_edit")
                 .swipeActions {
-                    Button("Apagar", role: .destructive) { deleting = category }
+                    Button("Apagar", role: .destructive) {
+                        OperationalDiagnostics.shared.activate("category_request_delete")
+                        deleting = category
+                    }
                 }
             }
             .onMove(perform: move)
@@ -39,24 +44,30 @@ struct CategoryManagerView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    OperationalDiagnostics.shared.activate("category_new")
                     name = ""
                     isCreating = true
                 } label: {
                     Image(systemName: "plus")
                 }
+                .diagnosticControl("category_new")
                 .accessibilityLabel("Nova categoria")
             }
             ToolbarItem(placement: .topBarTrailing) { EditButton() }
         }
         .alert("Nova categoria", isPresented: $isCreating) {
             TextField("Nome", text: $name)
-            Button("Cancelar", role: .cancel) {}
-            Button("Criar") { create() }
+            Button("Cancelar", role: .cancel) { OperationalDiagnostics.shared.activate("category_cancel_create") }
+            Button("Criar") {
+                OperationalDiagnostics.shared.activate("category_create")
+                create()
+            }
         }
         .alert("Renomear categoria", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("Nome", text: $name)
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) { OperationalDiagnostics.shared.activate("category_cancel_edit") }
             Button("Salvar") {
+                OperationalDiagnostics.shared.activate("category_save")
                 let trimmed = name.trimmingCharacters(in: .whitespaces)
                 if !trimmed.isEmpty { editing?.name = trimmed }
                 try? modelContext.save()
@@ -68,11 +79,13 @@ struct CategoryManagerView: View {
             titleVisibility: .visible
         ) {
             Button("Apagar categoria", role: .destructive) {
+                OperationalDiagnostics.shared.activate("category_delete")
                 if let deleting { delete(deleting) }
             }
         } message: {
             Text("As obras não saem da biblioteca; as que ficarem sem categoria vão para “Padrão”.")
         }
+        .diagnosticScreen("category_manager")
     }
 
     private func create() {
@@ -130,6 +143,7 @@ struct CategoryPickerSheet: View {
                 }
                 ForEach(categories) { category in
                     Button {
+                        OperationalDiagnostics.shared.activate("category_picker_toggle")
                         if selected.contains(category.id) { selected.remove(category.id) } else { selected.insert(category.id) }
                     } label: {
                         HStack {
@@ -139,33 +153,43 @@ struct CategoryPickerSheet: View {
                                 .foregroundStyle(selected.contains(category.id) ? Theme.accent : Theme.inkSecondary)
                         }
                     }
+                    .diagnosticControl("category_picker_toggle")
                 }
                 Button {
+                    OperationalDiagnostics.shared.activate("category_picker_new")
                     isCreating = true
                 } label: {
                     Label("Nova categoria", systemImage: "plus")
                 }
+                .diagnosticControl("category_picker_new")
             }
             .themedList()
             .navigationTitle(mangas.count == 1 ? "Categorias" : "Categorias de \(mangas.count) obras")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
+                    Button("Cancelar") {
+                        OperationalDiagnostics.shared.activate("category_picker_cancel")
+                        dismiss()
+                    }
+                    .diagnosticControl("category_picker_cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salvar") {
+                        OperationalDiagnostics.shared.activate("category_picker_save")
                         let ids = categories.map(\.id).filter(selected.contains)
                         for manga in mangas { manga.categoryIds = ids }
                         try? modelContext.save()
                         dismiss()
                     }
+                    .diagnosticControl("category_picker_save")
                 }
             }
             .alert("Nova categoria", isPresented: $isCreating) {
                 TextField("Nome", text: $newName)
-                Button("Cancelar", role: .cancel) {}
+                Button("Cancelar", role: .cancel) { OperationalDiagnostics.shared.activate("category_picker_cancel_create") }
                 Button("Criar") {
+                    OperationalDiagnostics.shared.activate("category_picker_create")
                     let trimmed = newName.trimmingCharacters(in: .whitespaces)
                     guard !trimmed.isEmpty else { return }
                     let category = MangaCategory(name: trimmed, order: (categories.map(\.order).max() ?? -1) + 1)
@@ -176,6 +200,7 @@ struct CategoryPickerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .diagnosticScreen("category_picker")
     }
 }
 
@@ -189,11 +214,12 @@ struct LibrarySettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("", selection: $tab) {
+                Picker("", selection: diagnosticBinding($tab, "categorys_tab")) {
                     Text("Filtrar").tag(0)
                     Text("Ordenar").tag(1)
                     Text("Exibição").tag(2)
                 }
+                .diagnosticControl("categorys_tab")
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
 
@@ -226,6 +252,7 @@ struct LibrarySettingsSheet: View {
                     Section {
                         ForEach(LibrarySort.allCases) { option in
                             Button {
+                                OperationalDiagnostics.shared.activate("library_sort")
                                 if settings.sort == option {
                                     if option == .random { settings.randomSeed += 1 } else { settings.ascending.toggle() }
                                 } else {
@@ -241,30 +268,39 @@ struct LibrarySettingsSheet: View {
                                     }
                                 }
                             }
+                            .diagnosticControl("library_sort")
                         }
                     }
                 default:
                     Section("Modo") {
-                        Picker("Exibição", selection: $settings.displayMode) {
+                        Picker("Exibição", selection: diagnosticBinding($settings.displayMode, "categorys_display_mode")) {
                             ForEach(LibraryDisplayMode.allCases) { Text($0.title).tag($0) }
                         }
+                        .diagnosticControl("categorys_display_mode")
                         .pickerStyle(.inline)
                         .labelsHidden()
                     }
                     if settings.displayMode != .list {
                         Section("Colunas") {
-                            Stepper(settings.portraitColumns == 0 ? "Retrato: automático" : "Retrato: \(settings.portraitColumns)", value: $settings.portraitColumns, in: 0...8)
-                            Stepper(settings.landscapeColumns == 0 ? "Paisagem: automático" : "Paisagem: \(settings.landscapeColumns)", value: $settings.landscapeColumns, in: 0...12)
+                            Stepper(settings.portraitColumns == 0 ? "Retrato: automático" : "Retrato: \(settings.portraitColumns)", value: diagnosticBinding($settings.portraitColumns, "categorys_portrait_columns"), in: 0...8)
+                            .diagnosticControl("categorys_portrait_columns")
+                            Stepper(settings.landscapeColumns == 0 ? "Paisagem: automático" : "Paisagem: \(settings.landscapeColumns)", value: diagnosticBinding($settings.landscapeColumns, "categorys_landscape_columns"), in: 0...12)
+                            .diagnosticControl("categorys_landscape_columns")
                         }
                     }
                     Section("Selos") {
-                        Toggle("Não lidos", isOn: $settings.showUnreadBadge)
-                        Toggle("Baixados", isOn: $settings.showDownloadBadge)
-                        Toggle("Idioma", isOn: $settings.showLanguageBadge)
+                        Toggle("Não lidos", isOn: diagnosticBinding($settings.showUnreadBadge, "categorys_show_unread_badge"))
+                        .diagnosticControl("categorys_show_unread_badge")
+                        Toggle("Baixados", isOn: diagnosticBinding($settings.showDownloadBadge, "categorys_show_download_badge"))
+                        .diagnosticControl("categorys_show_download_badge")
+                        Toggle("Idioma", isOn: diagnosticBinding($settings.showLanguageBadge, "categorys_show_language_badge"))
+                        .diagnosticControl("categorys_show_language_badge")
                     }
                     Section("Outros") {
-                        Toggle("Botão continuar lendo", isOn: $settings.showContinueButton)
-                        Toggle("Mostrar abas de categorias", isOn: $settings.showCategoryTabs)
+                        Toggle("Botão continuar lendo", isOn: diagnosticBinding($settings.showContinueButton, "categorys_show_continue_button"))
+                        .diagnosticControl("categorys_show_continue_button")
+                        Toggle("Mostrar abas de categorias", isOn: diagnosticBinding($settings.showCategoryTabs, "categorys_show_category_tabs"))
+                        .diagnosticControl("categorys_show_category_tabs")
                     }
                 }
             }
@@ -273,10 +309,12 @@ struct LibrarySettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .diagnosticScreen("library_settings")
     }
 
     private func triRow(_ title: String, _ value: Binding<TriState>) -> some View {
         Button {
+            OperationalDiagnostics.shared.activate("library_filter_cycle")
             value.wrappedValue = value.wrappedValue.next
         } label: {
             HStack {
@@ -285,5 +323,6 @@ struct LibrarySettingsSheet: View {
                 Text(title).foregroundStyle(Theme.ink)
             }
         }
+        .diagnosticControl("library_filter_cycle")
     }
 }

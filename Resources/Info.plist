@@ -33,11 +33,14 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>mangacademy</string>
+				<string>com.lucadias.mangacademy</string>
 			</array>
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>OperationalDiagnosticsEndpoint</key>
+	<string>$(OPERATIONAL_DIAGNOSTICS_ENDPOINT)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

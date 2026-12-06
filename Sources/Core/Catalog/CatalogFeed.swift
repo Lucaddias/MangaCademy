@@ -23,6 +23,8 @@ public final class CatalogFeed {
     // MARK: Estado observado pela interface
 
     public private(set) var works: [UnifiedWork] = []
+    /// Páginas de Recentes, antes dos filtros de apresentação do catálogo.
+    var onLatestPage: (([SourceMangaItem]) -> Void)?
     /// Verifica dados locais antes de combinar identidades do catálogo.
     public var canMergeIdentities: (Set<String>) -> IdentityMergeDecision = { _ in .deny }
     public private(set) var isExhausted = false
@@ -337,6 +339,7 @@ public final class CatalogFeed {
             keepGoing = pageResult.hasNextPage && !fresh.isEmpty
             cursor.nextPage = page + 1
             if mode == .latest {
+                if !fresh.isEmpty { onLatestPage?(fresh) }
                 latestMerge.add(fresh, from: cursor.source.id, hasMore: keepGoing, keep: isRelevant)
             }
         case .failure:

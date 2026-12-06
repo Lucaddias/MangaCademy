@@ -5,30 +5,20 @@ import UIKit
 
 struct UpdatesView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var records: [Chapter]
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
     @State private var model = UpdatesViewModel()
+    @State private var feedRevision = 0
     @AppStorage("updates_filter_unread") private var onlyUnread = false
     @AppStorage("updates_filter_downloaded") private var onlyDownloaded = false
+    @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var readingTarget: LibraryReadingTarget?
-
-    init() {
-        // Últimos 90 dias de capítulos novos.
-        let cutoff = Date().addingTimeInterval(-90 * 86_400)
-        _records = Query(
-            filter: #Predicate<Chapter> { $0.dateFetch.flatMap { $0 > cutoff } == true },
-            sort: \Chapter.dateFetch,
-            order: .reverse
-        )
-    }
 
     var body: some View {
         @Bindable var model = model
         NavigationStack {
             let items = model.items(
-                records: records,
                 favorites: favorites,
                 categories: categories,
                 onlyUnread: onlyUnread,
@@ -38,29 +28,32 @@ struct UpdatesView: View {
             List {
                 Group {
                     if model.updater.isRunning {
-                        UpdateProgressBar(updater: model.updater)
-                            .listRowInsets(EdgeInsets())
-                            .padding(.vertical, Theme.Space.s)
-                    }
-                    if !model.updater.errors.isEmpty {
+                        Label {
+                            Text("Verificando novidades…")
+                        } icon: {
+                            ProgressView()
+                        }
+                        .textRole(.meta)
+                        .foregroundStyle(Theme.inkSecondary)
+                    } else if !model.updater.errors.isEmpty {
                         NavigationLink {
                             UpdateErrorsView()
                         } label: {
-                            Label("\(model.updater.errors.count) falhas", systemImage: "exclamationmark.triangle")
+                            Label("Algumas fontes não puderam ser verificadas", systemImage: "exclamationmark.triangle")
                                 .textRole(.meta)
                                 .foregroundStyle(Theme.caution)
                         }
-                        .accessibilityLabel("\(model.updater.errors.count) obras falharam na última atualização")
+                    } else if isUpToDate && !items.isEmpty {
+                        Label("Você está em dia", systemImage: "checkmark.circle")
+                            .textRole(.meta)
+                            .foregroundStyle(Theme.inkSecondary)
                     }
-                    if items.isEmpty && !model.updater.isRunning {
-                        ContentUnavailableView {
-                            Label("Sem novidades", systemImage: "bell")
-                        } description: {
-                            Text(lastRunText)
-                        } actions: {
-                            Button("Atualizar") { Task { await model.runUpdate(context: modelContext) } }
-                                .buttonStyle(.borderedProminent)
-                        }
+                    if items.isEmpty && model.hasLoadedFeed && !model.updater.isRunning {
+                        ContentUnavailableView(
+                            isUpToDate ? "Você está em dia" : "Sem novidades para mostrar",
+                            systemImage: isUpToDate ? "checkmark.circle" : "bell",
+                            description: Text(emptyDescription)
+                        )
                     }
                 }
                 .listRowSeparator(.hidden)
@@ -85,7 +78,10 @@ struct UpdatesView: View {
             .listStyle(.plain)
             .themedList()
             .navigationTitle("Novidades")
-            .refreshable { await model.updater.update(categoryId: nil, context: modelContext) }
+            .refreshable {
+                OperationalDiagnostics.shared.activate("updates_request_refresh")
+                await model.updater.update(categoryId: model.categoryFilter, context: modelContext, recent: .scheduled)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
@@ -97,48 +93,69 @@ struct UpdatesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Toggle("Só não lidos", isOn: $onlyUnread)
-                        Toggle("Só baixados", isOn: $onlyDownloaded)
+                        Toggle("Só não lidos", isOn: diagnosticBinding($onlyUnread, "updates_only_unread"))
+                        Toggle("Só baixados", isOn: diagnosticBinding($onlyDownloaded, "updates_only_downloaded"))
                         if !categories.isEmpty {
-                            Picker("Categoria", selection: $model.categoryFilter) {
+                            Picker("Categoria", selection: diagnosticBinding($model.categoryFilter, "updates_category_filter")) {
                                 Text("Todas").tag(String?.none)
                                 Text("Padrão").tag(String?.some(""))
                                 ForEach(categories) { Text($0.name).tag(String?.some($0.id)) }
                             }
                         }
                         Divider()
-                        Button { model.markAll(items, read: true, context: modelContext) } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
+                        Button {
+                            OperationalDiagnostics.shared.activate("updates_mark_all_read")
+                            model.markAll(items, read: true, context: modelContext)
+                        } label: { Label("Marcar todos como lidos", systemImage: "checkmark.circle") }
                     } label: {
                         Image(systemName: onlyUnread || onlyDownloaded || model.categoryFilter != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.runUpdate(context: modelContext) } } label: { Image(systemName: "arrow.clockwise") }
-                        .disabled(model.updater.isRunning)
-                        .accessibilityLabel("Atualizar biblioteca")
-                }
             }
             .fullScreenCover(item: $readingTarget) { target in
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
+                    .environment(\.diagnosticReaderOpening, readerOpening)
             }
             .onAppear {
                 AppNavigation.shared.updatesLastViewed = Date()
                 UpdateNotifier.clearBadge()
             }
-            .task { await model.prepare(context: modelContext) }
-            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.downloadsChanged() }
+            .task {
+                await model.prepare()
+                await model.updater.checkRecentOnOpen(context: modelContext)
+            }
+            .task(id: feedRevision) {
+                if model.hasLoadedFeed {
+                    do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                }
+                await model.reloadFeed(container: modelContext.container)
+            }
+            .onReceive(UpdatesFeed.changes) { feedRevision += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged).receive(on: RunLoop.main)) { _ in feedRevision += 1 }
+            .diagnosticScreen("updates")
         }
     }
 
-    private var lastRunText: String {
-        guard let last = model.updater.lastRun else { return "Puxe para atualizar." }
-        return "Atualizado \(last.formatted(.relative(presentation: .named)))."
+    private var isUpToDate: Bool {
+        guard !favorites.isEmpty, model.updater.errors.isEmpty, let last = model.updater.lastRecentRun else { return false }
+        return model.updater.lastRecentNewCount == 0 && Date().timeIntervalSince(last) < 3_600
+    }
+
+    private var emptyDescription: String {
+        if favorites.isEmpty { return "Adicione obras à biblioteca para acompanhar seus capítulos." }
+        if UpdateSettings.shared.intervalHours == 0 { return "A verificação automática está desligada nos Ajustes." }
+        if let last = model.updater.lastRecentRun { return "Última verificação: \(last.formatted(.relative(presentation: .named)))." }
+        return "Os capítulos aparecem aqui depois da verificação automática."
     }
 
     private func row(_ item: UpdateItem, continuesPrevious: Bool) -> some View {
         let work = UnifiedWork(libraryManga: item.manga)
         return Button {
+            OperationalDiagnostics.shared.activate("updates_open_chapter")
+            let operation = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "updates")
             readingTarget = model.readingTarget(for: item, context: modelContext)
+            if readingTarget == nil { OperationalDiagnostics.shared.end(operation, .unavailable) }
+            else { readerOpening = operation }
         } label: {
             HStack(spacing: Theme.Space.m) {
                 Group {
@@ -160,7 +177,7 @@ struct UpdatesView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if DownloadStore.shared.isDownloaded(item.chapter, mangaId: item.manga.id) {
+                if item.isDownloaded {
                     Image(systemName: "arrow.down.circle.fill")
                         .foregroundStyle(Theme.positive)
                         .accessibilityLabel("Baixado")
@@ -169,12 +186,13 @@ struct UpdatesView: View {
             .padding(.vertical, continuesPrevious ? Theme.Space.xs : Theme.Space.s)
             .opacity(item.isRead ? 0.45 : 1)
             .contentShape(Rectangle())
-        }
+        }.diagnosticControl("updates_open_chapter")
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.manga.title), \(item.chapter.name)")
         .swipeActions(edge: .trailing) {
             Button {
+                OperationalDiagnostics.shared.activate("updates_toggle_read")
                 ChapterStore.setRead(!item.isRead, chapter: item.chapter, mangaId: item.manga.id, context: modelContext)
             } label: {
                 Label(item.isRead ? "Não lido" : "Lido", systemImage: item.isRead ? "circle" : "checkmark.circle")
@@ -224,6 +242,7 @@ struct UpcomingView: View {
         }
         .themedList()
         .navigationTitle("Próximos")
+        .diagnosticScreen("upcoming")
     }
 }
 
@@ -250,11 +269,13 @@ struct UpdateErrorsView: View {
         .navigationTitle("Erros da atualização")
         .toolbar {
             Button("Tentar de novo") {
-                let ids = Set(updater.errors.map(\.mangaId))
-                Task { await updater.update(categoryId: nil, context: modelContext, mangaIds: ids) }
+                OperationalDiagnostics.shared.activate("updates_retry_errors")
+                Task { await updater.update(categoryId: nil, context: modelContext, recent: .retry) }
             }
+            .diagnosticControl("updates_retry_errors")
             .disabled(updater.errors.isEmpty || updater.isRunning)
         }
+        .diagnosticScreen("update_errors")
     }
 }
 
@@ -269,15 +290,18 @@ struct UpdateSettingsView: View {
         @Bindable var settings = settings
         Form {
             Section {
-                Picker("Atualizar automaticamente", selection: $settings.intervalHours) {
+                Picker("Atualizar automaticamente", selection: diagnosticBinding($settings.intervalHours, "updates_interval_hours")) {
                     Text("Nunca").tag(0)
                     Text("A cada 12 horas").tag(12)
                     Text("Diariamente").tag(24)
                     Text("A cada 2 dias").tag(48)
                     Text("Semanalmente").tag(168)
                 }
-                Toggle("Só no Wi‑Fi", isOn: $settings.onlyOnWifi)
-                Toggle("Notificar capítulos novos", isOn: $settings.notify)
+                .diagnosticControl("updates_interval_hours")
+                Toggle("Só no Wi‑Fi", isOn: diagnosticBinding($settings.onlyOnWifi, "updates_only_on_wifi"))
+                .diagnosticControl("updates_only_on_wifi")
+                Toggle("Notificar capítulos novos", isOn: diagnosticBinding($settings.notify, "updates_notify"))
+                .diagnosticControl("updates_notify")
                     .onChange(of: settings.notify) { _, on in
                         guard on else { return }
                         Task {
@@ -287,37 +311,48 @@ struct UpdateSettingsView: View {
                     }
                 if settings.notify && notificationStatus == .denied {
                     Button {
+                        OperationalDiagnostics.shared.activate("updates_open_system_settings")
                         if let url = URL(string: UIApplication.openSettingsURLString) {
                             UIApplication.shared.open(url)
                         }
                     } label: {
                         Label("Notificações bloqueadas — abrir Ajustes", systemImage: "exclamationmark.triangle")
                     }
+                    .diagnosticControl("updates_open_system_settings")
                 } else if settings.notify && notificationStatus == .notDetermined {
                     Button("Ativar notificações") {
+                        OperationalDiagnostics.shared.activate("updates_enable_notifications")
                         Task {
                             _ = await UpdateNotifier.ensurePermission()
                             await refreshNotificationStatus()
                         }
                     }
+                    .diagnosticControl("updates_enable_notifications")
                 }
                 Button {
-                    Task { await LibraryUpdater.shared.update(categoryId: nil, context: modelContext) }
+                    OperationalDiagnostics.shared.activate("updates_request_refresh")
+                    Task { await LibraryUpdater.shared.update(categoryId: nil, context: modelContext, recent: .scheduled) }
                 } label: {
                     Label("Verificar novidades agora", systemImage: "arrow.clockwise")
                 }
+                .diagnosticControl("updates_request_refresh")
                 .disabled(LibraryUpdater.shared.isRunning)
             } footer: {
                 Text("Se o iOS atrasar, roda ao abrir o app. As notificações mostram os capítulos novos das obras da biblioteca.")
             }
             Section("Pular obras") {
-                Toggle("Completas", isOn: $settings.skipCompleted)
-                Toggle("Não iniciadas", isOn: $settings.skipNotStarted)
-                Toggle("Com capítulos não lidos", isOn: $settings.skipWithUnread)
-                Toggle("Fora da previsão de lançamento", isOn: $settings.skipOutsidePrediction)
+                Toggle("Completas", isOn: diagnosticBinding($settings.skipCompleted, "updates_skip_completed"))
+                .diagnosticControl("updates_skip_completed")
+                Toggle("Não iniciadas", isOn: diagnosticBinding($settings.skipNotStarted, "updates_skip_not_started"))
+                .diagnosticControl("updates_skip_not_started")
+                Toggle("Com capítulos não lidos", isOn: diagnosticBinding($settings.skipWithUnread, "updates_skip_with_unread"))
+                .diagnosticControl("updates_skip_with_unread")
+                Toggle("Fora da previsão de lançamento", isOn: diagnosticBinding($settings.skipOutsidePrediction, "updates_skip_outside_prediction"))
+                .diagnosticControl("updates_skip_outside_prediction")
             }
             Section {
-                Toggle("Atualizar capa, sinopse e status", isOn: $settings.refreshMetadata)
+                Toggle("Atualizar capa, sinopse e status", isOn: diagnosticBinding($settings.refreshMetadata, "updates_refresh_metadata"))
+                .diagnosticControl("updates_refresh_metadata")
             }
             if !categories.isEmpty {
                 Section {
@@ -333,6 +368,7 @@ struct UpdateSettingsView: View {
         .themedList()
         .navigationTitle("Atualizações")
         .task { await refreshNotificationStatus() }
+        .diagnosticScreen("update_settings")
     }
 
     private func refreshNotificationStatus() async {
@@ -342,6 +378,7 @@ struct UpdateSettingsView: View {
     private func categoryRow(_ name: String, id: String) -> some View {
         let state: TriState = settings.includedCategories.contains(id) ? .include : (settings.excludedCategories.contains(id) ? .exclude : .ignore)
         return Button {
+            OperationalDiagnostics.shared.activate("update_category_state")
             settings.includedCategories.removeAll { $0 == id }
             settings.excludedCategories.removeAll { $0 == id }
             switch state.next {
@@ -355,6 +392,6 @@ struct UpdateSettingsView: View {
                     .foregroundStyle(state == .exclude ? Theme.critical : Theme.accent)
                 Text(name).foregroundStyle(Theme.ink)
             }
-        }
+        }.diagnosticControl("update_category_state")
     }
 }

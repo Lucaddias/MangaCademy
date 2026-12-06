@@ -156,13 +156,14 @@ public struct MangaGridItem: View {
     }
 
     private func continueButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button(action: diagnosticAction("library_quick_read", action)) {
             Image(systemName: "play.fill")
                 .font(.caption)
                 .foregroundStyle(Theme.onAccent)
                 .padding(8)
                 .background(Theme.accent, in: Circle())
         }
+        .diagnosticControl("library_quick_read")
         .buttonStyle(.plain)
         .accessibilityLabel("Continuar lendo")
     }

@@ -24,7 +24,11 @@ struct SourceWebView: View {
                         if isLoading { ProgressView() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Concluído") { finish() }
+                        Button("Concluído") {
+                            OperationalDiagnostics.shared.activate("source_close_web")
+                            finish()
+                        }
+                        .diagnosticControl("source_close_web")
                     }
                 }
                 .safeAreaInset(edge: .top) {
@@ -38,6 +42,7 @@ struct SourceWebView: View {
                         .background(.bar)
                 }
         }
+        .diagnosticScreen("source_browser")
     }
 
     private func finish() {
@@ -83,15 +88,18 @@ private struct WebViewRepresentable: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         let parent: WebViewRepresentable
+        private var operation: OperationalDiagnostics.Operation?
 
         init(_ parent: WebViewRepresentable) { self.parent = parent }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            OperationalDiagnostics.shared.end(operation, .cancelled)
+            operation = OperationalDiagnostics.shared.begin("webview_page_load", screen: "source_browser")
             parent.isLoading = true
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            parent.isLoading = false
+            finish(.success)
             // A página de desafio se chama "Just a moment..."; quando sai dela e há cf_clearance, passou.
             guard webView.title?.localizedCaseInsensitiveContains("just a moment") != true else { return }
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [parent] cookies in
@@ -105,6 +113,16 @@ private struct WebViewRepresentable: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            finish(.classify(error))
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            finish(.classify(error))
+        }
+
+        private func finish(_ result: DiagnosticEvent.Result) {
+            OperationalDiagnostics.shared.end(operation, result)
+            operation = nil
             parent.isLoading = false
         }
     }

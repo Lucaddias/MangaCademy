@@ -13,6 +13,7 @@ public struct BrowseView: View {
 
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @State private var model = BrowseViewModel()
+    @State private var diagnosticSearch = DiagnosticSearch()
     @State private var showSourcePicker = false
     @State private var showTagPicker = false
     @FocusState private var searchFocused: Bool
@@ -34,9 +35,7 @@ public struct BrowseView: View {
                 // O cabeçalho próprio faz o papel da barra; o título fica para o botão de voltar
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationTitle(title)
-                .navigationDestination(for: UnifiedWork.self) { work in
-                    MangaDetailView(work: work)
-                }
+                .diagnosticScreen("browse")
         }
     }
 
@@ -57,7 +56,11 @@ public struct BrowseView: View {
                     TagPickerList(tags: model.feed.availableTags, selection: tagSelection)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("OK") { showTagPicker = false }
+                                Button("OK") {
+                                    OperationalDiagnostics.shared.activate("browse_close_tags")
+                                    showTagPicker = false
+                                }
+                                .diagnosticControl("browse_close_tags")
                             }
                         }
                 }
@@ -66,6 +69,9 @@ public struct BrowseView: View {
             .onChange(of: model.searchText) { _, _ in
                 if model.clearSearchIfNeeded() { reload() }
             }
+            .onAppear { diagnosticSearch.reappear() }
+            .onDisappear { diagnosticSearch.leave() }
+            .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
             .onChange(of: model.sort) { _, _ in reload() }
             .onChange(of: sourceId) { _, _ in reload() }
             .onChange(of: showNsfw) { _, _ in reload() }
@@ -75,6 +81,12 @@ public struct BrowseView: View {
             }
             .onChange(of: model.sourceSettings.disabledSources) { _, _ in reload() }
             .onChange(of: model.sourceSettings.disabledLanguages) { _, _ in reload() }
+    }
+
+    private var diagnosticLoadResult: DiagnosticEvent.Result? {
+        if !model.feed.works.isEmpty { return .success }
+        guard model.feed.isExhausted else { return nil }
+        return model.feed.respondingSources == 0 && model.feed.failedSources > 0 ? .failure : .empty
     }
 
     // MARK: - Cabeçalho
@@ -106,13 +118,16 @@ public struct BrowseView: View {
 
     private var sourceMenu: some View {
         Menu {
-            Picker("Fonte", selection: $sourceId) {
+            Picker("Fonte", selection: diagnosticBinding($sourceId, "browse_source_id")) {
                 Text("Todas as fontes").tag("")
                 ForEach(quickSources, id: \.id) { source in
                     Text(source.name).tag(source.id)
                 }
             }
-            Button("Outras fontes…", systemImage: "list.bullet") { showSourcePicker = true }
+            Button("Outras fontes…", systemImage: "list.bullet") {
+                OperationalDiagnostics.shared.activate("browse_other_sources")
+                showSourcePicker = true
+            }
         } label: {
             HStack(spacing: Theme.Space.xs) {
                 Text(title)
@@ -140,16 +155,19 @@ public struct BrowseView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit {
+                    OperationalDiagnostics.shared.activate("browse_submit_search")
                     model.submitSearch()
                     reload()
                 }
             if !model.searchText.isEmpty {
                 Button {
+                    OperationalDiagnostics.shared.activate("browse_clear_search")
                     model.searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Theme.inkTertiary)
                 }
+                .diagnosticControl("browse_clear_search")
                 .buttonStyle(.plain)
                 .accessibilityLabel("Limpar busca")
             }
@@ -172,20 +190,26 @@ public struct BrowseView: View {
                 if model.activeQuery == nil {
                     ForEach(CatalogSort.allCases) { option in
                         Button {
+                            OperationalDiagnostics.shared.activate("browse_sort")
                             withAnimation(.snappy) { model.sort = option }
                         } label: {
                             Chip(title: option.rawValue, isSelected: model.sort == option, large: true)
                         }
+                        .diagnosticControl("browse_sort")
                         .accessibilityAddTraits(model.sort == option ? .isSelected : [])
                     }
                 }
-                Button { showTagPicker = true } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("browse_open_tags")
+                    showTagPicker = true
+                } label: {
                     Chip(title: "Tags",
                          count: model.feed.tagFilter.isEmpty ? nil : model.feed.tagFilter.count,
                          systemImage: "tag",
                          isSelected: !model.feed.tagFilter.isEmpty,
                          large: true)
                 }
+                .diagnosticControl("browse_open_tags")
                 .accessibilityLabel(model.feed.tagFilter.isEmpty ? "Tags" : "Tags: \(tagNames)")
             }
             .buttonStyle(.plain)
@@ -229,7 +253,8 @@ public struct BrowseView: View {
                 LazyVGrid(columns: columns, spacing: Theme.Space.gridRow) {
                     let index = LibraryIndex(favorites)
                     ForEach(model.feed.works) { work in
-                        CatalogCell(work: work, filter: preferred, index: index, showsLatestChapter: model.feed.mode == .latest)
+                        CatalogCell(work: work, filter: preferred, index: index, showsLatestChapter: model.feed.mode == .latest,
+                                    onOpen: diagnosticSearch.openedWork)
                             .onAppear { model.feed.onAppear(of: work) }
                     }
                 }
@@ -300,7 +325,11 @@ public struct BrowseView: View {
             } description: {
                 Text(tagNames)
             } actions: {
-                Button("Limpar tags") { model.feed.setTagFilter([]) }
+                Button("Limpar tags") {
+                    OperationalDiagnostics.shared.activate("browse_clear_tags")
+                    model.feed.setTagFilter([])
+                }
+                .diagnosticControl("browse_clear_tags")
                     .buttonStyle(.borderedProminent)
             }
         } else {
@@ -315,13 +344,18 @@ public struct BrowseView: View {
         } description: {
             if model.activeQuery == nil { Text("Verifique sua conexão.") }
         } actions: {
-            Button("Tentar de novo") { reload() }
+            Button("Tentar de novo") {
+                OperationalDiagnostics.shared.activate("browse_retry")
+                reload()
+            }
+            .diagnosticControl("browse_retry")
                 .buttonStyle(.borderedProminent)
             blockedNote
         }
     }
 
     private func reload() {
+        diagnosticSearch.start(screen: "browse", search: model.activeQuery != nil)
         model.reload(sourceId: selectedSource?.id, includeNsfw: showNsfw, context: modelContext)
     }
 }

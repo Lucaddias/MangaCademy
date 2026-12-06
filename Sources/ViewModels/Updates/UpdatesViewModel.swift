@@ -7,28 +7,35 @@ import SwiftData
 final class UpdatesViewModel {
     let updater = LibraryUpdater.shared
     var categoryFilter: String?
-    private var downloadVersion = 0
+    private var entries: [UpdateEntry] = []
+    private(set) var hasLoadedFeed = false
 
-    func downloadsChanged() {
-        downloadVersion += 1
+    func reloadFeed(container: ModelContainer) async {
+        do {
+            let cutoff = Date().addingTimeInterval(-90 * 86_400)
+            let loaded = try await UpdatesFeed.load(container: container, since: cutoff)
+            try Task.checkCancellation()
+            entries = loaded
+            hasLoadedFeed = true
+        } catch {
+            // Mantém a lista anterior enquanto outra atualização é preparada.
+        }
     }
 
     func items(
-        records: [Chapter],
         favorites: [Manga],
         categories: [MangaCategory],
         onlyUnread: Bool,
         onlyDownloaded: Bool
     ) -> [UpdateItem] {
-        _ = downloadVersion
         let knownCategoryIDs = Set(categories.map(\.id))
         let categoryIDsByMangaID = Dictionary(
             favorites.map { ($0.id, Set($0.categoryIds).intersection(knownCategoryIDs)) },
             uniquingKeysWith: { first, _ in first }
         )
-        return UpdatesFeed.items(records: records, favorites: favorites).filter { item in
+        return UpdatesFeed.items(entries, favorites: favorites).filter { item in
             if onlyUnread && item.isRead { return false }
-            if (onlyDownloaded || DownloadSettings.shared.downloadedOnly) && !DownloadStore.shared.isDownloaded(item.chapter, mangaId: item.manga.id) { return false }
+            if (onlyDownloaded || DownloadSettings.shared.downloadedOnly) && !item.isDownloaded { return false }
             if let categoryFilter {
                 let mine = categoryIDsByMangaID[item.manga.id] ?? []
                 return categoryFilter.isEmpty ? mine.isEmpty : mine.contains(categoryFilter)
@@ -60,22 +67,10 @@ final class UpdatesViewModel {
         }
     }
 
-    func runUpdate(context: ModelContext) async {
-        if UpdateSettings.shared.notify { _ = await UpdateNotifier.ensurePermission() }
-        await updater.update(categoryId: nil, context: context)
-    }
-
-    /// Primeira carga da aba: mostra na hora o que já está salvo (a lista vem do banco) e, se a
-    /// última checagem já passou do intervalo configurado, busca novidades sem bloquear a tela.
-    /// É o "pré-carregar" da aba, para ela não abrir vazia esperando a próxima atualização.
-    func prepare(context: ModelContext) async {
+    func prepare() async {
         if UpdateSettings.shared.notify {
             _ = await UpdateNotifier.ensurePermission()
         }
         UpdateNotifier.clearBadge()
-        let hours = UpdateSettings.shared.intervalHours
-        guard hours > 0, !updater.isRunning else { return }
-        if let last = updater.lastRun, Date().timeIntervalSince(last) < Double(hours) * 3_600 { return }
-        await updater.update(categoryId: nil, context: context)
     }
 }

@@ -21,6 +21,7 @@ public struct LibraryView: View {
     @State private var showSettings = false
     @State private var categoryTargets: [Manga] = []
     @State private var confirmRemove = false
+    @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var readingTarget: LibraryReadingTarget?
 
     private var filter: LanguageFilter { LanguageFilter(rawValue: filterRaw) ?? .portuguese }
@@ -51,6 +52,13 @@ public struct LibraryView: View {
         favoriteMangas.filter { selection.contains($0.id) }
     }
 
+    private func openReader(for manga: Manga) {
+        let operation = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "library")
+        readingTarget = model.readingTarget(for: manga, context: modelContext)
+        if readingTarget == nil { OperationalDiagnostics.shared.end(operation, .unavailable) }
+        else { readerOpening = operation }
+    }
+
     // MARK: - Corpo
 
     public var body: some View {
@@ -73,10 +81,14 @@ public struct LibraryView: View {
                 CategoryPickerSheet(mangas: categoryTargets)
             }
             .confirmationDialog("Remover \(selection.count) obras da biblioteca?", isPresented: $confirmRemove, titleVisibility: .visible) {
-                Button("Remover", role: .destructive) { removeSelected() }
+                Button("Remover", role: .destructive) {
+                    OperationalDiagnostics.shared.activate("library_confirm_remove")
+                    removeSelected()
+                }
             }
             .fullScreenCover(item: $readingTarget) { target in
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
+                    .environment(\.diagnosticReaderOpening, readerOpening)
             }
             .task(id: favoriteMangas.count) { model.refreshDownloadCounts(favorites: favoriteMangas) }
             .onChange(of: AppNavigation.shared.pendingMangaId, initial: true) { _, id in
@@ -85,6 +97,7 @@ public struct LibraryView: View {
                 path = [UnifiedWork(libraryManga: manga)]
             }
             .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.refreshDownloadCounts(favorites: favoriteMangas) }
+            .diagnosticScreen("library")
         }
     }
 
@@ -107,10 +120,12 @@ public struct LibraryView: View {
                 ForEach(tabs, id: \.id) { tab in
                     let selected = tab.id == activeTab
                     Button {
+                        OperationalDiagnostics.shared.activate("library_choose_category")
                         withAnimation(.snappy) { model.settings.selectedCategory = tab.id }
                     } label: {
                         Chip(title: tab.name, count: model.mangas(in: tab.id, categories: categories, favorites: favoriteMangas).count, isSelected: selected)
                     }
+                    .diagnosticControl("library_choose_category")
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -127,7 +142,11 @@ public struct LibraryView: View {
             } description: {
                 Text("Adicione obras pelo Explorar.")
             } actions: {
-                Button("Explorar") { AppNavigation.shared.tab = .browse }
+                Button("Explorar") {
+                    OperationalDiagnostics.shared.activate("library_go_to_browse")
+                    AppNavigation.shared.tab = .browse
+                }
+                .diagnosticControl("library_go_to_browse")
                     .buttonStyle(.borderedProminent)
             }
         } else {
@@ -189,9 +208,10 @@ public struct LibraryView: View {
             mode: model.settings.displayMode,
             downloadCount: model.settings.showDownloadBadge ? model.downloadCount(for: manga) : nil,
             isSelected: selection.contains(manga.id),
-            onContinue: model.settings.showContinueButton && manga.unreadCount > 0 && !isSelecting ? { readingTarget = model.readingTarget(for: manga, context: modelContext) } : nil
+            onContinue: model.settings.showContinueButton && manga.unreadCount > 0 && !isSelecting ? { openReader(for: manga) } : nil
         )
         return Button {
+            OperationalDiagnostics.shared.activate("library_work_row")
             if isSelecting {
                 toggleSelection(manga.id)
             } else {
@@ -199,7 +219,7 @@ public struct LibraryView: View {
             }
         } label: {
             if model.settings.showLanguageBadge { item } else { item.withoutLanguages() }
-        }
+        }.diagnosticControl("library_work_row")
         .buttonStyle(.plain)
         .simultaneousGesture(LongPressGesture().onEnded { _ in
             if !isSelecting {
@@ -215,12 +235,20 @@ public struct LibraryView: View {
     private var toolbar: some ToolbarContent {
         if isSelecting {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Cancelar") { endSelection() }
+                Button("Cancelar") {
+                    OperationalDiagnostics.shared.activate("library_cancel_selection")
+                    endSelection()
+                }
+                .diagnosticControl("library_cancel_selection")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Selecionar tudo") { selection = Set(visibleMangas.map(\.id)) }
+                    Button("Selecionar tudo") {
+                        OperationalDiagnostics.shared.activate("library_select_all")
+                        selection = Set(visibleMangas.map(\.id))
+                    }
                     Button("Inverter seleção") {
+                        OperationalDiagnostics.shared.activate("library_invert_selection")
                         selection = Set(visibleMangas.map(\.id)).subtracting(selection)
                     }
                 } label: {
@@ -228,40 +256,67 @@ public struct LibraryView: View {
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Button { markSelected(read: true) } label: { Image(systemName: "checkmark.circle") }
+                Button {
+                    OperationalDiagnostics.shared.activate("library_mark_read")
+                    markSelected(read: true)
+                } label: { Image(systemName: "checkmark.circle") }
+                .diagnosticControl("library_mark_read")
                     .accessibilityLabel("Marcar como lidas")
                 Spacer()
-                Button { markSelected(read: false) } label: { Image(systemName: "circle") }
+                Button {
+                    OperationalDiagnostics.shared.activate("library_mark_unread")
+                    markSelected(read: false)
+                } label: { Image(systemName: "circle") }
+                .diagnosticControl("library_mark_unread")
                     .accessibilityLabel("Marcar como não lidas")
                 Spacer()
-                Button { categoryTargets = selectedMangas } label: { Image(systemName: "folder") }
+                Button {
+                    OperationalDiagnostics.shared.activate("library_assign_category")
+                    categoryTargets = selectedMangas
+                } label: { Image(systemName: "folder") }
+                .diagnosticControl("library_assign_category")
                     .accessibilityLabel("Mudar categoria")
                 Spacer()
-                Button { downloadSelected() } label: { Image(systemName: "arrow.down.circle") }
+                Button {
+                    OperationalDiagnostics.shared.activate("library_download")
+                    downloadSelected()
+                } label: { Image(systemName: "arrow.down.circle") }
+                .diagnosticControl("library_download")
                     .accessibilityLabel("Baixar não lidos")
                 Spacer()
-                Button(role: .destructive) { confirmRemove = true } label: { Image(systemName: "trash") }
+                Button(role: .destructive) {
+                    OperationalDiagnostics.shared.activate("library_prompt_remove")
+                    confirmRemove = true
+                } label: { Image(systemName: "trash") }
+                .diagnosticControl("library_prompt_remove")
                     .accessibilityLabel("Remover da biblioteca")
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    OperationalDiagnostics.shared.activate("library_random_work")
                     if let manga = visibleMangas.randomElement() { path.append(UnifiedWork(libraryManga: manga)) }
                 } label: {
                     Image(systemName: "shuffle")
                 }
+                .diagnosticControl("library_random_work")
                 .accessibilityLabel("Abrir obra aleatória")
                 .disabled(favoriteMangas.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showSettings = true } label: {
+                Button {
+                    OperationalDiagnostics.shared.activate("library_open_settings")
+                    showSettings = true
+                } label: {
                     Image(systemName: model.settings.hasActiveFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
+                .diagnosticControl("library_open_settings")
                 .accessibilityLabel("Filtrar, ordenar e exibição")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
+                        OperationalDiagnostics.shared.activate("library_refresh")
                         Task { await updater.update(categoryId: nil, context: modelContext) }
                     } label: {
                         Label("Atualizar biblioteca", systemImage: "arrow.clockwise")
@@ -272,6 +327,7 @@ public struct LibraryView: View {
                         Label("Categorias", systemImage: "folder")
                     }
                     Button {
+                        OperationalDiagnostics.shared.activate("library_start_selection")
                         isSelecting = true
                     } label: {
                         Label("Selecionar", systemImage: "checkmark.circle")
@@ -339,10 +395,12 @@ struct UpdateProgressBar: View {
                 .monospacedDigit()
             if updater.isRunning {
                 Button {
+                    OperationalDiagnostics.shared.activate("library_cancel_update")
                     updater.cancel()
                 } label: {
                     Image(systemName: "stop.circle")
                 }
+                .diagnosticControl("library_cancel_update")
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.inkSecondary)
                 .accessibilityLabel("Parar atualização")

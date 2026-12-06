@@ -47,11 +47,12 @@ public struct ChapterRowView: View {
 
             // O marcador só aparece marcado; marcar fica no deslizar e no toque longo
             if isBookmarked {
-                Button(action: onToggleBookmark) {
+                Button(action: diagnosticAction("chapter_remove_bookmark", onToggleBookmark)) {
                     Image(systemName: "bookmark.fill")
                         .font(.footnote)
                         .foregroundStyle(Theme.caution)
                 }
+                .diagnosticControl("chapter_remove_bookmark")
                 .buttonStyle(.plain)
                 .accessibilityLabel("Tirar marcador")
             }
@@ -60,11 +61,12 @@ public struct ChapterRowView: View {
                 DownloadIndicator(state: downloadState, action: onDownload)
             }
 
-            Button(action: onToggleRead) {
+            Button(action: diagnosticAction("chapter_toggle_read", onToggleRead)) {
                 Image(systemName: isRead ? "checkmark.circle.fill" : "circle")
                     .font(.subheadline)
                     .foregroundStyle(isRead ? Theme.accent : Theme.inkTertiary)
             }
+            .diagnosticControl("chapter_toggle_read")
             .buttonStyle(.plain)
             .accessibilityLabel(isRead ? "Marcar como não lido" : "Marcar como lido")
         }
@@ -86,7 +88,7 @@ struct DownloadIndicator: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: diagnosticAction("chapter_download_switch", action)) {
             Group {
                 switch state {
                 case .none:
@@ -110,6 +112,7 @@ struct DownloadIndicator: View {
             .font(.subheadline)
             .frame(width: 22, height: 22)
         }
+        .diagnosticControl("chapter_download_switch")
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
