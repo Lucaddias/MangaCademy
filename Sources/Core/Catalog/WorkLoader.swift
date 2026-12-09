@@ -125,7 +125,7 @@ public final class WorkLoader {
     public var onUpdate: (@MainActor (WorkLoadState, Int) -> Void)?
 
     private let filter: LanguageFilter
-    /// Procura a obra também no MangaDex e no ComicK (desligado na atualização da biblioteca).
+    /// Procura a obra também no MangaDex (desligado na atualização da biblioteca).
     private let lookupOtherLanguages: Bool
     /// Limita a consulta às fontes deste idioma (nil = todas).
     private let preferredLanguage: String?
@@ -204,7 +204,7 @@ public final class WorkLoader {
     }
 
     /// Consulta as fontes da obra (as do idioma preferido primeiro, no máximo 6 ao mesmo tempo)
-    /// e procura a mesma obra no MangaDex e no ComicK para listar mais idiomas.
+    /// e procura a mesma obra no MangaDex para listar mais idiomas.
     public func load() async {
         let existingRefs = state.work.refs
         let titleKeys = state.work.titleKeys
@@ -219,13 +219,10 @@ public final class WorkLoader {
         var pending = refs.makeIterator()
 
         await withTaskGroup(of: SourceOutcome.self) { group in
-            if lookupOtherLanguages {
-                for sourceId in ["mangadex", "comick"]
-                where !existingRefs.contains(where: { $0.sourceId == sourceId }) {
-                    pendingSources += 1
-                    group.addTask {
-                        await Self.lookupMultiLanguage(sourceId: sourceId, titles: titles, titleKeys: titleKeys)
-                    }
+            if lookupOtherLanguages, !existingRefs.contains(where: { $0.sourceId == "mangadex" }) {
+                pendingSources += 1
+                group.addTask {
+                    await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys)
                 }
             }
             for _ in 0..<Self.maxConcurrentSources {

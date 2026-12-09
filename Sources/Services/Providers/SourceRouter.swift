@@ -301,20 +301,19 @@ actor InFlightCoalescer<Value: Sendable> {
 // MARK: - Normalização Defensiva
 
 enum SourceResponseNormalizer {
-    static func normalizePage(_ page: SourceMangaPage, sourceId: String, sourceLanguage: String) -> SourceMangaPage {
+    static func normalizePage(_ page: SourceMangaPage, definition: SourceDefinition) -> SourceMangaPage {
+        let sourceId = definition.id
+        let sourceLanguage = definition.normalizedLanguage
         var seenIds = Set<String>()
         var items: [SourceMangaItem] = []
-        var droppedAdult = false
         items.reserveCapacity(page.items.count)
 
         for raw in page.items {
             let title = raw.title.trimmed
             let remoteUrl = raw.remoteUrl.trimmed
             guard !title.isEmpty, !remoteUrl.isEmpty else { continue }
-            guard !ContentFilter.isAdult(genres: raw.genres) else {
-                droppedAdult = true
-                continue
-            }
+            guard !ContentFilter.isAdult(genres: raw.genres),
+                  definition.isSafe || raw.isConfirmedNonAdult else { continue }
             let itemId = "\(sourceId):\(remoteUrl)"
             guard seenIds.insert(itemId).inserted else { continue }
 
@@ -340,11 +339,12 @@ enum SourceResponseNormalizer {
                     genres: uniqueCaseInsensitive(raw.genres.map(\.trimmed).filter { !$0.isEmpty }),
                     hasFullMetadata: raw.hasFullMetadata,
                     latestChapterName: raw.latestChapterName?.trimmed.nilIfEmpty,
-                    latestChapterDate: raw.latestChapterDate
+                    latestChapterDate: raw.latestChapterDate,
+                    isConfirmedNonAdult: raw.isConfirmedNonAdult
                 )
             )
         }
-        return SourceMangaPage(items: items, hasNextPage: page.hasNextPage && (!items.isEmpty || droppedAdult))
+        return SourceMangaPage(items: items, hasNextPage: page.hasNextPage)
     }
 
     static func normalizeDetail(_ detail: SourceMangaDetail, remoteUrl: String) -> SourceMangaDetail {
@@ -673,8 +673,6 @@ public final class SourceRouter {
             return AsuraScansSource(baseUrl: cleanBase)
         case "mangadex":
             return MangaDexSource()
-        case "comick":
-            return ComicKSource(baseUrl: cleanBase)
         case "weebcentral":
             return WeebCentralSource(baseUrl: cleanBase)
         case "madara":
@@ -824,7 +822,6 @@ public final class SourceRouter {
         if name.localizedCaseInsensitiveContains("weeb central") || name.localizedCaseInsensitiveContains("weebcentral") {
             return "weebcentral"
         }
-        if name.localizedCaseInsensitiveContains("comick") { return "comick" }
         return nil
     }
 
@@ -853,8 +850,6 @@ public final class SourceRouter {
                 let norm = def.normalizedLanguage
                 if def.id == "mangadex" {
                     // MangaDex participa de todos os filtros de idioma.
-                } else if def.id == "comick" {
-                    if language == .portuguese { return false }
                 } else if !language.matches(norm) {
                     return false
                 }
@@ -1038,11 +1033,7 @@ public final class SourceRouter {
                 operation: operation
             )
         }
-        return SourceResponseNormalizer.normalizePage(
-            page,
-            sourceId: definition.id,
-            sourceLanguage: definition.normalizedLanguage
-        )
+        return SourceResponseNormalizer.normalizePage(page, definition: definition)
     }
 
     fileprivate func performDetails(

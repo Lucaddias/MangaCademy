@@ -105,20 +105,6 @@
       ]
     },
     {
-      "id": "comick",
-      "name": "ComicK",
-      "lang": "all",
-      "baseUrl": "https://comick.live",
-      "tier": "native",
-      "contentWarning": "SAFE",
-      "engine": {
-        "type": "comick"
-      },
-      "legacyIds": [
-        "4972933717624256217"
-      ]
-    },
-    {
       "id": "weebcentral",
       "name": "Weeb Central",
       "lang": "en",
@@ -2295,19 +2281,6 @@
       }
     },
     {
-      "id": "ky-5815628626283130746",
-      "name": "KaliScan.org (unoriginal)",
-      "lang": "en",
-      "baseUrl": "https://kaliscan.org",
-      "tier": "theme",
-      "contentWarning": "MIXED",
-      "engine": {
-        "type": "madara",
-        "noAjax": false,
-        "chapterMode": "MangaAjax"
-      }
-    },
-    {
       "id": "ky-7831933086917318633",
       "name": "Ken Scans",
       "lang": "en",
@@ -2794,18 +2767,6 @@
       "name": "Manhwaddict",
       "lang": "en",
       "baseUrl": "https://manhwaddict.com",
-      "tier": "theme",
-      "contentWarning": "MIXED",
-      "engine": {
-        "type": "yiimanga",
-        "searchParam": "q"
-      }
-    },
-    {
-      "id": "ky-7576857265985588198",
-      "name": "ManhwaGalaxy",
-      "lang": "en",
-      "baseUrl": "https://manhwagalaxy.com",
       "tier": "theme",
       "contentWarning": "MIXED",
       "engine": {
@@ -4071,19 +4032,6 @@
       "contentWarning": "SAFE",
       "engine": {
         "type": "zeistmanga"
-      }
-    },
-    {
-      "id": "ky-4647982373411241498",
-      "name": "DragonTranslation.org",
-      "lang": "es",
-      "baseUrl": "https://dragontranslation.org",
-      "tier": "theme",
-      "contentWarning": "MIXED",
-      "engine": {
-        "type": "madara",
-        "noAjax": false,
-        "supportsPostId": false
       }
     },
     {
@@ -5573,19 +5521,6 @@
       "contentWarning": "SAFE",
       "engine": {
         "type": "mangathemesia"
-      }
-    },
-    {
-      "id": "ky-8123244641427878412",
-      "name": "GhosToon",
-      "lang": "tr",
-      "baseUrl": "https://ghostoon.com",
-      "tier": "theme",
-      "contentWarning": "MIXED",
-      "engine": {
-        "type": "madara",
-        "noAjax": true,
-        "chapterMode": "MangaAjax"
       }
     },
     {

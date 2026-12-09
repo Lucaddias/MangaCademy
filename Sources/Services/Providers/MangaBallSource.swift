@@ -50,6 +50,7 @@ public final class MangaBallSource: ThemeSource, MangaSource {
             result.genres = detail.genres
             result.altTitles = detail.altTitles
             result.hasFullMetadata = true
+            result.isConfirmedNonAdult = (title["is18plus"] as? Bool) == false
             // Capítulo mais novo no idioma da fonte
             if let newest = title.array("recent_chapters").first(where: { siteLanguages.contains($0.string("lang") ?? "") }) {
                 result.latestChapterName = newest.int("number").map { "Cap. \($0)" } ?? newest.string("name")?.nilIfEmpty
