@@ -6,9 +6,20 @@ struct ContentFilterTests {
     @Test func blocksAdultTagsUsedBySites() {
         for tag in ["Adult", "Adulto", "+18", "Mature", "Smut", "Hentai", "Erótico", "Sexual Violence",
                     "Manhwa 18+", "Adulto (+18)", "R-18", "Content Rating: mature",
-                    "Lolicon", "Shotacon", "Futanari", "BDSM", "Netorare", "Sexo a três"] {
+                    "Lolicon", "Shotacon", "Futanari", "BDSM", "Netorare", "Sexo a três",
+                    "Pornhwa", "Explicit", "Sem Censura", "Only Adults", "Uncensored", "XXX", "R-18G"] {
             #expect(ContentFilter.isAdultTag(tag), "\(tag) deveria ser adulta")
         }
+        #expect(ContentFilter.shouldBlock(genres: ["Action", "Adult"]))
+        #expect(!ContentFilter.shouldBlock(genres: ["Action", "Romance"]))
+    }
+
+    @Test func genreTagsCountsExcludesAdultTags() {
+        let counts = GenreTags.counts([["Action", "Adult", "Smut", "Drama", "+18"]])
+        let keys = counts.map(\.key)
+        #expect(keys.contains("action"))
+        #expect(keys.contains("drama"))
+        #expect(!counts.contains { ContentFilter.isAdultTag($0.label) || ContentFilter.isAdultTag($0.key) })
     }
 
     @Test func keepsCommonGenres() {
@@ -62,5 +73,22 @@ struct ContentFilterTests {
         let regular = source.makeDetail(["id": "2", "name": "Outra", "tags": [["name": "Drama"]], "is18plus": false])
         #expect(ContentFilter.isAdult(genres: adult?.genres ?? []))
         #expect(!ContentFilter.isAdult(genres: regular?.genres ?? []))
+    }
+
+    @MainActor
+    @Test func workDetailViewModelHidesChaptersForAdultWork() {
+        let ref = WorkSourceRef(sourceId: "s1", sourceName: "S1", remoteUrl: "/1", title: "Obra +18", coverUrl: nil, languages: ["pt-BR"])
+        let work = UnifiedWork(ref: ref, genres: ["Adult"])
+        let model = WorkDetailViewModel(work: work)
+        var state = WorkLoadState(work: work)
+        state.add(
+            ref: ref,
+            sourceLanguage: "pt-BR",
+            detail: SourceMangaDetail(remoteUrl: "/1", title: "Obra +18", genres: ["Adult"]),
+            chapters: [SourceChapterItem(remoteUrl: "/c1", name: "Cap 1", chapterNumber: 1, orderIndex: 0, language: "pt-BR", sourceId: "s1", mangaRemoteUrl: "/1")]
+        )
+        model.apply(state: state, pendingSources: 0)
+        #expect(model.isAdult)
+        #expect(model.chapters.isEmpty)
     }
 }

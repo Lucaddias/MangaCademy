@@ -47,7 +47,7 @@ final class WorkDetailViewModel {
     var isLoading: Bool { pendingSources > 0 }
 
     var chapters: [SourceChapterItem] {
-        guard let selectedLanguage else { return [] }
+        guard !isAdult, let selectedLanguage else { return [] }
         return chaptersByLanguage[selectedLanguage] ?? []
     }
 
@@ -159,11 +159,11 @@ final class WorkDetailViewModel {
         failures = state.failures
         blockedRefs = state.blockedRefs
         remoteChapters = state.chapters
+        isAdult = isAdult || state.isAdult
         regroup()
 
         if let merged = state.mergedDetail(filter: filter) {
             detail = merged
-            isAdult = state.isAdult
         }
     }
 

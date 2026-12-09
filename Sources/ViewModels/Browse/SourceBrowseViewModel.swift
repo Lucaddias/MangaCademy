@@ -88,7 +88,7 @@ final class SourceBrowseViewModel {
                     )
                     var work = UnifiedWork(ref: ref, altTitles: item.altTitles, genres: item.genres)
                     work.noteLatestChapter(name: item.latestChapterName, date: item.latestChapterDate)
-                    if known.contains(work.id) || (Preferences.blockAdultTags && work.isAdult) { return nil }
+                    if known.contains(work.id) || work.isAdult { return nil }
                     return work
                 }
                 works += new

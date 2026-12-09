@@ -73,7 +73,7 @@ public final class ComicKSource: LanguageScopedSource {
     private func makeItem(_ comic: [String: Any]) -> SourceMangaItem? {
         guard let slug = comic.string("slug"), let title = comic.string("title") else { return nil }
         let rating = comic.string("content_rating") ?? "safe"
-        if !includeNsfw && rating == "erotica" { return nil }
+        if rating == "erotica" || rating == "pornographic" { return nil }
         // `chapter_latest_by_langs` (só em "Recentes") revela os idiomas disponíveis
         let latestByLang = comic["chapter_latest_by_langs"] as? [String: [String: Any]] ?? [:]
         let languages = latestByLang.keys.map(LanguageCode.normalize)
@@ -137,7 +137,7 @@ public final class ComicKSource: LanguageScopedSource {
         default: break
         }
         genres += comic.array("md_comic_md_genres").compactMap { $0.dict("md_genres")?.string("name") }
-        if comic.string("content_rating") == "erotica" { genres.append("Adult") }
+        if ["erotica", "pornographic"].contains(comic.string("content_rating") ?? "") { genres.append("Adult") }
 
         return SourceMangaDetail(
             remoteUrl: remoteUrl,

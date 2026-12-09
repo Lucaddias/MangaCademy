@@ -12,7 +12,6 @@ public struct SettingsView: View {
     @AppStorage("chapter_swipe_end") private var swipeEnd = ChapterSwipeAction.toggleRead.rawValue
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @AppStorage(Preferences.Key.readerVolumeButtons) private var volumeButtons = Preferences.Default.readerVolumeButtons
     @AppStorage(Preferences.Key.readerInvertVolumeButtons) private var invertVolumeButtons = Preferences.Default.readerInvertVolumeButtons
 
@@ -99,15 +98,6 @@ public struct SettingsView: View {
                             ForEach(ChapterSwipeAction.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .diagnosticControl("settings_swipe_end")
-                    }
-
-                    Section {
-                        Toggle("Bloquear obras com tag adulta", isOn: diagnosticBinding($blockAdult, "settings_block_adult"))
-                        .diagnosticControl("settings_block_adult")
-                    } header: {
-                        Text("Conteúdo")
-                    } footer: {
-                        Text("Inclui obras que só existem em fontes +18.")
                     }
 
                     Section {
