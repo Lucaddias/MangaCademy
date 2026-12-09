@@ -117,12 +117,17 @@ struct SourceRouterTests {
     }
 
     @Test func bundledCatalogLoadsAllSourcesAndResolvesLegacyIds() {
-        let router = SourceRouter.shared
-        #expect(router.totalSourceCount == 460)
+        let router = SourceRouter(defaults: isolatedDefaults())
+        #expect(router.totalSourceCount == 455)
         #expect(!router.definitions.contains { $0.isNsfw || $0.contentWarning == "NSFW" })
         #expect(router.definitions.contains { $0.contentWarning == "MIXED" })
+        for adultId in ["comick", "ky-5815628626283130746", "ky-7576857265985588198", "ky-4647982373411241498", "ky-8123244641427878412"] {
+            #expect(router.getSource(id: adultId) == nil)
+        }
+        #expect(!SourceCatalogLoader.builtInNativeDefinitions.contains { $0.id == "comick" })
+        #expect(router.resolveLegacySourceId("4972933717624256217", name: "ComicK") == nil)
 
-        for nativeId in ["nexustoons", "asurascans", "mangadex", "comick", "weebcentral"] {
+        for nativeId in ["nexustoons", "asurascans", "mangadex", "weebcentral"] {
             #expect(router.getSource(id: nativeId) != nil, "\(nativeId) deve estar registrada")
             #expect(router.definition(for: nativeId)?.tier == .native)
         }
@@ -452,8 +457,9 @@ struct SourceRouterTests {
             stub.onPopular = { _, _ in
                 SourceMangaPage(
                     items: [
-                        SourceMangaItem(sourceId: def.id, remoteUrl: "/ok", title: "Obra Segura", coverUrl: nil, genres: ["Fantasy"]),
-                        SourceMangaItem(sourceId: def.id, remoteUrl: "/nsfw", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"]),
+                        SourceMangaItem(sourceId: def.id, remoteUrl: "/ok", title: "Obra Segura", coverUrl: nil, genres: ["Fantasy"], isConfirmedNonAdult: true),
+                        SourceMangaItem(sourceId: def.id, remoteUrl: "/nsfw", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"], isConfirmedNonAdult: true),
+                        SourceMangaItem(sourceId: def.id, remoteUrl: "/unknown", title: "Sem classificação", coverUrl: nil, genres: ["Fantasy"], hasFullMetadata: true),
                     ],
                     hasNextPage: true
                 )
@@ -474,7 +480,7 @@ struct SourceRouterTests {
     }
 
     @MainActor
-    @Test func sourceBrowseViewModelVerifiesMixedMetadataAndSkipsAdultPages() async throws {
+    @Test func sourceBrowseViewModelSkipsFilteredMixedPages() async throws {
         let sourceId = "mixed-\(UUID().uuidString)"
         let stub = StubRouterSource(id: sourceId, name: "Mixed Test", baseUrl: "https://mixed.example")
         stub.onPopular = { page, _ in
@@ -487,24 +493,60 @@ struct SourceRouterTests {
             return SourceMangaPage(
                 items: [
                     SourceMangaItem(sourceId: sourceId, remoteUrl: "/p2-adult", title: "Escondido", coverUrl: nil, hasFullMetadata: false),
-                    SourceMangaItem(sourceId: sourceId, remoteUrl: "/p2-safe", title: "Seguro", coverUrl: nil, hasFullMetadata: false),
+                    SourceMangaItem(sourceId: sourceId, remoteUrl: "/p2-safe", title: "Seguro", coverUrl: nil, isConfirmedNonAdult: true),
                 ],
                 hasNextPage: false
             )
         }
-        stub.onDetails = { remoteUrl, _ in
-            if remoteUrl.contains("adult") {
-                return (SourceMangaDetail(remoteUrl: remoteUrl, title: "Adult", genres: ["Hentai", "18+"]), [])
-            }
-            return (SourceMangaDetail(remoteUrl: remoteUrl, title: "Seguro", genres: ["Action"]), [])
-        }
-
-        let vm = SourceBrowseViewModel(source: stub, isMixed: true)
+        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+                                  defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
+        let vm = SourceBrowseViewModel(source: try #require(router.getSource(id: sourceId)))
         vm.loadMore()
         for _ in 0..<300 {
             if !vm.isLoading && !vm.hasNext { break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         #expect(vm.works.map(\.title) == ["Seguro"])
+    }
+
+    @MainActor
+    @Test func catalogRefreshCannotReuseCachedMetadataAsContentRating() async throws {
+        let sourceId = UUID().uuidString
+        let attempts = AttemptCounter()
+        let stub = StubRouterSource(id: sourceId, name: "Mixed Test", baseUrl: "https://mixed.example")
+        let original = SourceMangaItem(sourceId: sourceId, remoteUrl: "/original", title: "Primeira obra",
+                                       coverUrl: nil, genres: ["Fantasy"], hasFullMetadata: true, isConfirmedNonAdult: true)
+        let next = SourceMangaItem(sourceId: sourceId, remoteUrl: "/next", title: "Segunda obra",
+                                   coverUrl: nil, hasFullMetadata: true, isConfirmedNonAdult: true)
+        stub.onLatest = { page, _ in
+            if page == 2 { return SourceMangaPage(items: [next], hasNextPage: false) }
+            if await attempts.increment() == 1 {
+                return SourceMangaPage(items: [original], hasNextPage: false)
+            }
+            var unclassified = original
+            unclassified.isConfirmedNonAdult = false
+            return SourceMangaPage(items: [unclassified], hasNextPage: true)
+        }
+        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+                                  defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
+        let feed = CatalogFeed(testSources: [try #require(router.getSource(id: sourceId))])
+        var observedItems: [String] = []
+        feed.onLatestPage = { observedItems.append(contentsOf: $0.map(\.id)) }
+
+        feed.reset(filter: .all, mode: .latest)
+        for _ in 0..<200 where feed.works.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(feed.works.map(\.title) == [original.title])
+        #expect(MetadataCache.shared.entry(for: original.id) != nil)
+
+        observedItems.removeAll()
+        feed.retry()
+        for _ in 0..<200 {
+            if feed.isExhausted && !feed.works.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(feed.works.map(\.title) == [next.title])
+        #expect(observedItems == [next.id])
     }
 }

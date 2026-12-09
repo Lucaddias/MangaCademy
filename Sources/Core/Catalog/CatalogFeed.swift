@@ -61,6 +61,7 @@ public final class CatalogFeed {
         var seen = Set<String>()
         var failures = 0
         var produced = 0
+        var consecutiveEmptyPages = 0
 
         init(source: MangaSource) { self.source = source }
     }
@@ -330,8 +331,11 @@ public final class CatalogFeed {
                     }
                 }
             }
-            // Página sem itens novos = a fonte repetiu a última página: acabou
-            keepGoing = pageResult.hasNextPage && !fresh.isEmpty
+            // O filtro da fonte pode esvaziar uma página antes de uma página válida.
+            // Uma resposta não vazia com IDs repetidos continua encerrando a fonte.
+            cursor.consecutiveEmptyPages = pageResult.items.isEmpty ? cursor.consecutiveEmptyPages + 1 : 0
+            keepGoing = pageResult.hasNextPage && (!fresh.isEmpty
+                || (pageResult.items.isEmpty && cursor.consecutiveEmptyPages <= 3))
             cursor.nextPage = page + 1
             if mode == .latest {
                 if !fresh.isEmpty { onLatestPage?(fresh) }

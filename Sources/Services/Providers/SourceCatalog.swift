@@ -219,16 +219,6 @@ public enum SourceCatalogLoader {
             engine: SourceEngineConfig(type: "mangadex")
         ),
         SourceDefinition(
-            id: "comick",
-            name: "ComicK",
-            lang: "all",
-            baseUrl: "https://comick.live",
-            tier: .native,
-            contentWarning: "SAFE",
-            engine: SourceEngineConfig(type: "comick"),
-            legacyIds: ["4972933717624256217"]
-        ),
-        SourceDefinition(
             id: "weebcentral",
             name: "Weeb Central",
             lang: "en",
