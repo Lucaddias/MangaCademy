@@ -122,7 +122,7 @@ public struct SettingsView: View {
 
                     Section("Dados") {
                         NavigationLink("Estatísticas") { StatsView() }
-                        NavigationLink("Rastreamento") { TrackersSettingsView() }
+                        NavigationLink("Conta do catálogo") { CatalogConnectionSettingsView() }
                         NavigationLink("Backup e restauração") { BackupView() }
                         NavigationLink("Aparência e segurança") { SecurityAppearanceView() }
                         NavigationLink("Limpeza e avançado") { DataCleanupView() }

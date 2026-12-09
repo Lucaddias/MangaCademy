@@ -9,7 +9,6 @@ public struct LibraryView: View {
     /// Capítulos com algum estado (lido, marcado, começado): base dos filtros.
     @Query(filter: #Predicate<Chapter> { $0.isRead || $0.isBookmarked || $0.lastPageRead > 0 })
     private var activeChapters: [Chapter]
-    @Query private var trackRecords: [TrackRecord]
 
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @State private var model = LibraryViewModel()
@@ -43,8 +42,7 @@ public struct LibraryView: View {
             in: activeTab,
             favorites: favoriteMangas,
             categories: categories,
-            activeChapters: activeChapters,
-            trackRecords: trackRecords
+            activeChapters: activeChapters
         )
     }
 

@@ -75,7 +75,6 @@ public final class LibrarySettings {
     public var filterCompleted: TriState { didSet { save(filterCompleted, "library_filter_completed") } }
     public var filterBookmarked: TriState { didSet { save(filterBookmarked, "library_filter_bookmarked") } }
     public var filterDownloaded: TriState { didSet { save(filterDownloaded, "library_filter_downloaded") } }
-    public var filterTracked: TriState { didSet { save(filterTracked, "library_filter_tracked") } }
     /// Tags que a obra precisa ter (chaves de `GenreTags`).
     public var filterTags: Set<String> { didSet { defaults.set(filterTags.sorted(), forKey: "library_filter_tags") } }
     public var sort: LibrarySort { didSet { defaults.set(sort.rawValue, forKey: "library_sort") } }
@@ -104,7 +103,6 @@ public final class LibrarySettings {
         filterCompleted = tri("library_filter_completed")
         filterBookmarked = tri("library_filter_bookmarked")
         filterDownloaded = tri("library_filter_downloaded")
-        filterTracked = tri("library_filter_tracked")
         filterTags = Set(defaults.stringArray(forKey: "library_filter_tags") ?? [])
         sort = LibrarySort(rawValue: defaults.string(forKey: "library_sort") ?? "") ?? .alphabetical
         ascending = bool("library_sort_ascending", true)
@@ -119,7 +117,7 @@ public final class LibrarySettings {
     }
 
     public var hasActiveFilter: Bool {
-        [filterUnread, filterStarted, filterCompleted, filterBookmarked, filterDownloaded, filterTracked].contains { $0 != .ignore }
+        [filterUnread, filterStarted, filterCompleted, filterBookmarked, filterDownloaded].contains { $0 != .ignore }
             || !filterTags.isEmpty
     }
 
@@ -148,7 +146,6 @@ public struct LibraryEntry {
     public let isStarted: Bool
     public let hasBookmarks: Bool
     public let isDownloaded: Bool
-    public let isTracked: Bool
 }
 
 /// Filtros, busca e ordem da biblioteca (sem UI, para testar).
@@ -159,7 +156,6 @@ public enum LibraryQuery {
         public var completed: TriState = .ignore
         public var bookmarked: TriState = .ignore
         public var downloaded: TriState = .ignore
-        public var tracked: TriState = .ignore
         /// A obra precisa ter todas estas tags (chaves de `GenreTags`).
         public var tags: Set<String> = []
 
@@ -173,7 +169,6 @@ public enum LibraryQuery {
                 && filters.completed.matches(entry.status == 2)
                 && filters.bookmarked.matches(entry.hasBookmarks)
                 && filters.downloaded.matches(entry.isDownloaded)
-                && filters.tracked.matches(entry.isTracked)
                 && GenreTags.matches(entry.genres, all: filters.tags)
                 && matches(entry, search: search)
         }

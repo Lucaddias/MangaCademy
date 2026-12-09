@@ -70,6 +70,37 @@ struct BackupTests {
         #expect(try target.fetch(FetchDescriptor<MangaCategory>()).count == 1)
     }
 
+    @Test func ignoresRetiredTrackingInLegacyBackups() throws {
+        let data = Data("""
+        {
+          "version": 1,
+          "createdAt": 0,
+          "mangas": [],
+          "categories": [],
+          "history": [],
+          "tracks": [{"trackerId": "anilist"}],
+          "preferences": {
+            "library_filter_tracked": {"int": {"_0": 1}},
+            "track_update_on_read": {"bool": {"_0": true}}
+          }
+        }
+        """.utf8)
+        let defaults = isolatedDefaults()
+        let context = try makeContext()
+        let backup = try BackupManager.decode(data)
+        _ = BackupManager.restore(backup, context: context, defaults: defaults)
+
+        #expect(try context.fetchCount(FetchDescriptor<SchemaV3.TrackRecord>()) == 0)
+        #expect(defaults.object(forKey: "library_filter_tracked") == nil)
+        #expect(defaults.object(forKey: "track_update_on_read") == nil)
+
+        defaults.set(1, forKey: "library_filter_tracked")
+        defaults.set(true, forKey: "track_update_on_read")
+        let newBackup = BackupManager.makeBackup(context: context, defaults: defaults)
+        #expect(newBackup.preferences["library_filter_tracked"] == nil)
+        #expect(newBackup.preferences["track_update_on_read"] == nil)
+    }
+
     // MARK: - .tachibk
 
     private func varint(_ value: UInt64) -> Data {
@@ -95,11 +126,11 @@ struct BackupTests {
         let chapter1 = field(1, "/chapter/aaa") + field(2, "Ch. 1") + field(4, 1) + field(9, float: 1) + field(10, 1)
         let chapter2 = field(1, "/chapter/bbb") + field(2, "Ch. 2") + field(6, 4) + field(9, float: 2) + field(10, 0) + field(7, 1_700_000_000_000)
         let history = field(1, "/chapter/bbb") + field(2, 1_700_000_100_000) + field(3, 60_000)
-        let tracking = field(1, 2) + field(5, "AniList title") + field(6, float: 1) + field(100, 12345)
+        let legacyTracking = field(1, 2) + field(5, "Obra rastreada") + field(6, float: 1) + field(100, 12345)
         let parts: [Data] = [
             field(1, 999), field(2, "/manga/uuid-1"), field(3, "Obra"), field(7, "Ação"), field(7, "Drama"),
             field(13, 1_600_000_000_000), field(16, chapter1), field(16, chapter2),
-            field(17, varint(1)), field(18, tracking), field(104, history), field(110, "nota"),
+            field(17, varint(1)), field(18, legacyTracking), field(104, history), field(110, "nota"),
         ]
         let manga = parts.reduce(Data(), +)
         let category = field(1, "Lendo") + field(2, 1)
@@ -123,8 +154,6 @@ struct BackupTests {
         #expect(ch2.lastPageRead == 5) // Mihon conta páginas de 0
         #expect(item.chapters.first { $0.remoteUrl == "aaa" }?.isRead == true)
         #expect(backup.history.first?.timeRead == 60)
-        #expect(backup.tracks.first?.trackerId == "anilist")
-        #expect(backup.tracks.first?.remoteId == "12345")
 
         let context = try makeContext()
         let summary = BackupManager.restore(backup, context: context, defaults: isolatedDefaults())

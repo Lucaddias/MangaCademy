@@ -12,7 +12,6 @@ struct AppBackup: Codable {
     var mangas: [BackupManga] = []
     var categories: [BackupCategory] = []
     var history: [BackupHistory] = []
-    var tracks: [BackupTrack] = []
     var preferences: [String: BackupPreference] = [:]
 
     struct BackupManga: Codable {
@@ -79,20 +78,6 @@ struct AppBackup: Codable {
         var chapterRemoteUrl: String?
         var mangaRemoteUrl: String?
         var timeRead: Double
-    }
-
-    struct BackupTrack: Codable {
-        var mangaId: String
-        var trackerId: String
-        var remoteId: String
-        var title: String
-        var status: Int
-        var score: Double
-        var lastChapterRead: Double
-        var totalChapters: Int
-        var startDate: Date?
-        var finishDate: Date?
-        var remoteUrl: String?
     }
 }
 
@@ -168,7 +153,11 @@ final class BackupSettings {
 @MainActor
 enum BackupManager {
     /// Preferências que vão no backup (as do app; nada do sistema).
-    static let preferencePrefixes = ["reader_", "library_", "update_", "chapter_", "download_", "catalog_", "incognito", "security_", "appearance_", "disabled_", "pinned_sources", "default_reader", "track_"]
+    static let preferencePrefixes = ["reader_", "library_", "update_", "chapter_", "download_", "catalog_", "incognito", "security_", "appearance_", "disabled_", "pinned_sources", "default_reader"]
+
+    private static func includesPreference(_ key: String) -> Bool {
+        key != "library_filter_tracked" && preferencePrefixes.contains(where: key.hasPrefix)
+    }
 
     static var backupsDirectory: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -220,14 +209,7 @@ enum BackupManager {
                 sourceId: $0.sourceId, chapterRemoteUrl: $0.chapterRemoteUrl, mangaRemoteUrl: $0.mangaRemoteUrl, timeRead: $0.timeRead
             )
         }
-        backup.tracks = ((try? context.fetch(FetchDescriptor<TrackRecord>())) ?? []).map {
-            AppBackup.BackupTrack(
-                mangaId: $0.mangaId, trackerId: $0.trackerId, remoteId: $0.remoteId, title: $0.title, status: $0.status,
-                score: $0.score, lastChapterRead: $0.lastChapterRead, totalChapters: $0.totalChapters,
-                startDate: $0.startDate, finishDate: $0.finishDate, remoteUrl: $0.remoteUrl
-            )
-        }
-        for (key, value) in defaults.dictionaryRepresentation() where preferencePrefixes.contains(where: key.hasPrefix) {
+        for (key, value) in defaults.dictionaryRepresentation() where includesPreference(key) {
             if let pref = BackupPreference(value) { backup.preferences[key] = pref }
         }
         return backup
@@ -367,25 +349,7 @@ enum BackupManager {
             }
         }
 
-        for track in backup.tracks {
-            let id = "\(track.mangaId)|\(track.trackerId)"
-            var descriptor = FetchDescriptor<TrackRecord>(predicate: #Predicate { $0.id == id })
-            descriptor.fetchLimit = 1
-            let record = (try? context.fetch(descriptor).first) ?? {
-                let created = TrackRecord(mangaId: track.mangaId, trackerId: track.trackerId, remoteId: track.remoteId, title: track.title)
-                context.insert(created)
-                return created
-            }()
-            record.status = track.status
-            record.score = track.score
-            record.lastChapterRead = max(record.lastChapterRead, track.lastChapterRead)
-            record.totalChapters = track.totalChapters
-            record.startDate = record.startDate ?? track.startDate
-            record.finishDate = record.finishDate ?? track.finishDate
-            record.remoteUrl = track.remoteUrl
-        }
-
-        for (key, pref) in backup.preferences where preferencePrefixes.contains(where: key.hasPrefix) {
+        for (key, pref) in backup.preferences where includesPreference(key) {
             defaults.set(pref.value, forKey: key)
         }
         try? context.save()
@@ -466,7 +430,6 @@ enum MihonBackupImporter {
         var dateAdded: Int64 = 0
         var chapters: [Chapter] = []
         var categories: [Int64] = []
-        var tracking: [Tracking] = []
         var favorite = true
         var history: [History] = []
         var excludedScanlators: [String] = []
@@ -496,19 +459,6 @@ enum MihonBackupImporter {
         var url = ""
         var lastRead: Int64 = 0
         var readDuration: Int64 = 0
-    }
-
-    struct Tracking {
-        var syncId = 0
-        var trackingUrl = ""
-        var title = ""
-        var lastChapterRead: Float = 0
-        var totalChapters = 0
-        var score: Float = 0
-        var status = 0
-        var startedReadingDate: Int64 = 0
-        var finishedReadingDate: Int64 = 0
-        var mediaId: Int64 = 0
     }
 
     struct Backup {
@@ -561,7 +511,6 @@ enum MihonBackupImporter {
             case 13: m.dateAdded = v.int64
             case 16: if case .bytes(let b) = v { m.chapters.append(try parseChapter(b)) }
             case 17: m.categories += v.packedVarints
-            case 18: if case .bytes(let b) = v { m.tracking.append(try parseTracking(b)) }
             case 100: m.favorite = v.int64 != 0
             case 104: if case .bytes(let b) = v { m.history.append(try parseHistory(b)) }
             case 108: m.excludedScanlators.append(string(v))
@@ -621,31 +570,6 @@ enum MihonBackupImporter {
         return h
     }
 
-    private static func parseTracking(_ data: Data) throws -> Tracking {
-        var t = Tracking()
-        var r = ProtoReader(data)
-        while let (f, v) = try r.next() {
-            switch f {
-            case 1: t.syncId = Int(v.int64)
-            case 3: if t.mediaId == 0 { t.mediaId = v.int64 }
-            case 4: t.trackingUrl = string(v)
-            case 5: t.title = string(v)
-            case 6: t.lastChapterRead = v.float
-            case 7: t.totalChapters = Int(v.int64)
-            case 8: t.score = v.float
-            case 9: t.status = Int(v.int64)
-            case 10: t.startedReadingDate = v.int64
-            case 11: t.finishedReadingDate = v.int64
-            case 100: t.mediaId = v.int64
-            default: break
-            }
-        }
-        return t
-    }
-
-    /// Rastreadores do Mihon (syncId) → ids do app.
-    static let trackerIds: [Int: String] = [1: "myanimelist", 2: "anilist", 3: "kitsu", 4: "shikimori", 5: "bangumi", 7: "mangaupdates"]
-
     /// Converte para o formato do app.
     @MainActor
     static func convert(_ backup: Backup) -> AppBackup {
@@ -698,15 +622,6 @@ enum MihonBackupImporter {
                     chapterName: chapter.name, coverUrl: manga.thumbnailUrl, readAt: readAt,
                     pageNumber: max(chapter.lastPageRead, 1), totalPages: 0, sourceId: sourceId,
                     chapterRemoteUrl: chapter.remoteUrl, mangaRemoteUrl: mangaUrl, timeRead: Double(entry.readDuration) / 1000
-                ))
-            }
-            for track in manga.tracking {
-                guard let trackerId = trackerIds[track.syncId] else { continue }
-                result.tracks.append(AppBackup.BackupTrack(
-                    mangaId: mangaId, trackerId: trackerId, remoteId: String(track.mediaId), title: track.title,
-                    status: track.status, score: Double(track.score), lastChapterRead: Double(track.lastChapterRead),
-                    totalChapters: track.totalChapters, startDate: date(track.startedReadingDate),
-                    finishDate: date(track.finishedReadingDate), remoteUrl: track.trackingUrl.isEmpty ? nil : track.trackingUrl
                 ))
             }
         }

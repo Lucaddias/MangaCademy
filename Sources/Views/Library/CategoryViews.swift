@@ -232,7 +232,6 @@ struct LibrarySettingsSheet: View {
                         triRow("Completos", $settings.filterCompleted)
                         triRow("Com marcador", $settings.filterBookmarked)
                         triRow("Baixados", $settings.filterDownloaded)
-                        triRow("Rastreados", $settings.filterTracked)
                     } footer: {
                         Text("Toque para alternar: incluir ✓, excluir ✕ ou ignorar.")
                     }

@@ -6,7 +6,6 @@ public typealias Manga = SchemaV3.Manga
 public typealias Chapter = SchemaV3.Chapter
 public typealias HistoryEntry = SchemaV3.HistoryEntry
 public typealias MangaCategory = SchemaV3.MangaCategory
-public typealias TrackRecord = SchemaV3.TrackRecord
 
 /// Versão atual do banco. Para mudar um modelo: copie este arquivo para `Schema/SchemaV3.swift`
 /// (congelado), crie `SchemaV4` aqui com a mudança, aponte os typealiases para ele e
@@ -222,7 +221,7 @@ public enum SchemaV3: VersionedSchema {
         }
     }
 
-    /// Vínculo de uma obra com um serviço de rastreamento (AniList, MyAnimeList...).
+    /// Entidade legada mantida para abrir bancos no esquema V3.
     @Model
     public final class TrackRecord {
         @Attribute(.unique) public var id: String // "\(mangaId)|\(trackerId)"
@@ -230,7 +229,6 @@ public enum SchemaV3: VersionedSchema {
         public var trackerId: String
         public var remoteId: String
         public var title: String
-        /// `TrackStatus.rawValue`.
         public var status: Int
         public var score: Double
         public var lastChapterRead: Double
