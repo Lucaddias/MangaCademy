@@ -329,7 +329,7 @@ final class DownloadManager {
         for attempt in 0..<attempts {
             try Task.checkCancellation()
             do {
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await URLSession.shared.data(for: request, delegate: NetworkUsageMeter.shared.delegate(for: .download))
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     throw HTTPError.badStatus(http.statusCode)
                 }

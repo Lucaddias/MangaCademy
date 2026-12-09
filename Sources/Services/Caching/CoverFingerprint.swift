@@ -136,7 +136,7 @@ public final class ImageDiskStore: @unchecked Sendable {
                 req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
                 // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
                 if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-                guard let (data, response) = try? await URLSession.shared.data(for: req) else { return nil }
+                guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
                 guard !data.isEmpty else { return nil }
                 if let registration {

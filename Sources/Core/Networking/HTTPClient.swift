@@ -39,7 +39,8 @@ public final class HTTPClient {
         method: String = "GET",
         headers: [String: String] = [:],
         body: Data? = nil,
-        userAgent: String = HTTPClient.browserUserAgent
+        userAgent: String = HTTPClient.browserUserAgent,
+        category: NetworkCategory = .catalog
     ) async throws -> (Data, URL) {
         guard let url = URL(string: urlString) else { throw HTTPError.badURL(urlString) }
         var req = URLRequest(url: url)
@@ -50,7 +51,7 @@ public final class HTTPClient {
         for (key, value) in headers {
             req.setValue(value, forHTTPHeaderField: key)
         }
-        let (data, response) = try await session.data(for: req)
+        let (data, response) = try await session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category))
         let finalURL = response.url ?? url
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             if http.statusCode == 403 || http.statusCode == 503 {
