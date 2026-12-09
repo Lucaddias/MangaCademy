@@ -53,10 +53,14 @@ public final class HTTPClient {
         let (data, response) = try await session.data(for: req)
         let finalURL = response.url ?? url
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            if http.statusCode == 403 || http.statusCode == 503,
-               let text = String(data: data.prefix(4096), encoding: .utf8),
-               text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
-                throw HTTPError.blocked
+            if http.statusCode == 403 || http.statusCode == 503 {
+                if http.value(forHTTPHeaderField: "cf-mitigated")?.localizedCaseInsensitiveContains("challenge") == true {
+                    throw HTTPError.blocked
+                }
+                if let text = String(data: data.prefix(4096), encoding: .utf8),
+                   text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
+                    throw HTTPError.blocked
+                }
             }
             throw HTTPError.badStatus(http.statusCode)
         }
