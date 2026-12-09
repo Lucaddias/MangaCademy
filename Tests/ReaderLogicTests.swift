@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import MihonReader
 
+@Suite(.serialized)
 struct ReaderLogicTests {
     @Test func lShapedZones() {
         let layout = TapZoneLayout.lShaped
