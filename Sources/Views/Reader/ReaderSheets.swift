@@ -246,7 +246,7 @@ struct ChapterInfoSheet: View {
                         LabeledContent("Scanlator", value: scan)
                     }
                     if let chapter {
-                        LabeledContent("Fonte", value: SourceManager.shared.sourceName(id: chapter.sourceId))
+                        LabeledContent("Fonte", value: SourceRouter.shared.sourceName(id: chapter.sourceId))
                     }
                     LabeledContent("Páginas", value: "\(totalPages)")
                 }

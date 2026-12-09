@@ -131,4 +131,14 @@ struct BackupTests {
         #expect(summary.added == 1)
         #expect(ChapterStore.records(mangaId: item.id, context: context).count == 2)
     }
+
+    @Test func mapsLegacyNexusSourceIdToNativeSource() {
+        let nexus = MihonBackupImporter.mapSource(
+            5_304_928_452_449_566_995,
+            url: "rei-dos-saqueadores",
+            name: "Nexus Toons"
+        )
+        #expect(nexus.0 == "nexustoons")
+        #expect(nexus.1 == "rei-dos-saqueadores")
+    }
 }

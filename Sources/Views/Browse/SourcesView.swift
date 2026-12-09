@@ -3,7 +3,6 @@ import SwiftData
 
 /// Lista de fontes do Explorar: última usada, fixadas e o resto por idioma.
 struct SourcesListView: View {
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
     @State private var settings = SourceSettings.shared
     @State private var searchText = ""
     @State private var webSource: WebTarget?
@@ -11,7 +10,7 @@ struct SourcesListView: View {
     private var sources: [MangaSource] {
         _ = settings.disabledSources
         _ = settings.disabledLanguages
-        let all = SourceManager.shared.browsableSources(includeNsfw: showNsfw)
+        let all = SourceRouter.shared.browsableSources()
         let query = searchText.trimmed
         guard !query.isEmpty else { return all }
         return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
@@ -91,15 +90,14 @@ struct SourcesListView: View {
     }
 }
 
-/// Fonte do catálogo do Explorar: todas, NexusToons, as fixadas e o resto por idioma.
+/// Fonte do catálogo do Explorar: todas, fontes nativas em destaque, as fixadas e o resto por idioma.
 struct CatalogSourcePicker: View {
-    /// Fonte em destaque: primeira da lista e do menu do título.
-    static let featuredId = "nexustoons"
+    /// Fontes em destaque: primeiras da lista e do menu do título.
+    static let featuredIds = ["nexustoons"]
 
     /// Id da fonte escolhida; vazio = todas.
     @Binding var selection: String
 
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
     @Environment(\.dismiss) private var dismiss
     @State private var settings = SourceSettings.shared
     @State private var searchText = ""
@@ -107,18 +105,19 @@ struct CatalogSourcePicker: View {
     private var sources: [MangaSource] {
         _ = settings.disabledSources
         _ = settings.disabledLanguages
-        return SourceManager.shared.browsableSources(includeNsfw: showNsfw)
+        return SourceRouter.shared.browsableSources()
     }
 
     var body: some View {
         let all = sources
         let query = searchText.trimmed
         let list = query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
-        let featured = list.filter { $0.id == Self.featuredId }
+        let featuredSet = Set(Self.featuredIds)
+        let featured = Self.featuredIds.compactMap { id in list.first { $0.id == id } }
         let pinned = list
-            .filter { $0.id != Self.featuredId && settings.pinnedSources.contains($0.id) }
+            .filter { !featuredSet.contains($0.id) && settings.pinnedSources.contains($0.id) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let grouped = Dictionary(grouping: list.filter { $0.id != Self.featuredId && !settings.pinnedSources.contains($0.id) }, by: \.language)
+        let grouped = Dictionary(grouping: list.filter { !featuredSet.contains($0.id) && !settings.pinnedSources.contains($0.id) }, by: \.language)
         let languages = grouped.keys.sorted { LanguageOrder.rank($0) < LanguageOrder.rank($1) }
 
         List {
@@ -208,11 +207,10 @@ enum LanguageOrder {
 
 /// Ativar/desativar idiomas e fontes (como o `SourcesFilterScreen` do Mihon).
 struct SourcesFilterView: View {
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
     @State private var settings = SourceSettings.shared
 
     var body: some View {
-        let all = SourceManager.shared.browsableSources(includeNsfw: showNsfw, includeDisabled: true)
+        let all = SourceRouter.shared.browsableSources(includeDisabled: true)
         let grouped = Dictionary(grouping: all, by: \.language)
         List {
             Section {

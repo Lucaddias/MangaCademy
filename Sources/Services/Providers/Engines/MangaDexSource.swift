@@ -1,6 +1,6 @@
 import Foundation
 
-/// MangaDex via API oficial (extensão all.mangadex do Keiyoushi).
+/// MangaDex via API oficial — fonte nativa multi-idioma.
 /// Uma única fonte cobre os 60+ idiomas: cada obra informa em quais idiomas tem capítulos.
 public final class MangaDexSource: LanguageScopedSource {
     public let id = "mangadex"
@@ -13,19 +13,16 @@ public final class MangaDexSource: LanguageScopedSource {
     private let userAgent = "MangaCademy-iOS/1.0"
     private let pageSize = 24
     private let languageFilter: LanguageFilter
-    private let includeNsfw: Bool
     private let http = HTTPClient.shared
 
-    public init(languageFilter: LanguageFilter = .all, includeNsfw: Bool = false) {
+    public init(languageFilter: LanguageFilter = .all) {
         self.languageFilter = languageFilter
-        self.includeNsfw = includeNsfw
     }
 
-    public func scoped(to filter: LanguageFilter, includeNsfw: Bool) -> MangaSource? {
-        MangaDexSource(languageFilter: filter, includeNsfw: includeNsfw)
+    public func scoped(to filter: LanguageFilter) -> MangaSource? {
+        MangaDexSource(languageFilter: filter)
     }
 
-    /// Conteúdo +18 fica sempre de fora, no catálogo e nos capítulos.
     private let contentRatings = ["safe", "suggestive"]
 
     // MARK: - Catálogo

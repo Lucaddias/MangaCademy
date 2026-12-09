@@ -1,17 +1,19 @@
 import Foundation
 
-/// NexusToons (extensão pt.spectralscan do Keiyoushi) — API própria com respostas cifradas (OrionCrypto).
+/// NexusToons — fonte nativa com API própria e respostas cifradas (OrionCrypto).
 public final class NexusToonsSource: MangaSource {
     public let id: String = "nexustoons"
     public let name: String = "NexusToons"
     public let language: String = "pt-BR"
-    public let baseUrl: String = "https://nexustoons.com"
+    public let baseUrl: String
 
     private let pageSize = 20
     private let http = HTTPClient.shared
     private let crypto = OrionCrypto.shared
 
-    public init() {}
+    public init(baseUrl: String = "https://nexustoons.com") {
+        self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
 

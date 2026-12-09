@@ -1,12 +1,12 @@
 import Foundation
 
-/// Port da extensão MangaBall — src/all/mangaball (API JSON em /api/v1). O site tem um catálogo
-/// só; cada idioma do Keiyoushi vira uma fonte que lista as obras traduzidas nele e mostra só os
+/// Motor MangaBall (API JSON em /api/v1). O site tem um catálogo
+/// só; cada idioma do catálogo vira uma fonte que lista as obras traduzidas nele e mostra só os
 /// capítulos desse idioma.
 public final class MangaBallSource: ThemeSource, MangaSource {
     private static let coverBase = "https://bulbasaur.poke-black-and-white.net/covers/"
 
-    /// Códigos de idioma do site para cada idioma do Keiyoushi (alguns têm variantes regionais).
+    /// Códigos de idioma do site para cada idioma normalizado (alguns têm variantes regionais).
     private static let siteLanguages: [String: [String]] = [
         "ca": ["ca", "ca-ad", "ca-es", "ca-fr", "ca-it", "ca-pt"],
         "es": ["es", "es-ar", "es-mx", "es-es", "es-la", "es-419"],

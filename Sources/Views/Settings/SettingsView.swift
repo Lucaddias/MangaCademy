@@ -3,7 +3,7 @@ import SwiftData
 
 public struct SettingsView: View {
     @State private var cacheCleared = false
-    @State private var repository = KeiyoushiRepository.shared
+    @State private var router = SourceRouter.shared
     @State private var readerSettings = ReaderSettings.shared
     @State private var librarySettings = LibrarySettings.shared
     @State private var downloads = DownloadManager.shared
@@ -11,7 +11,6 @@ public struct SettingsView: View {
     @AppStorage("chapter_swipe_start") private var swipeStart = ChapterSwipeAction.toggleBookmark.rawValue
     @AppStorage("chapter_swipe_end") private var swipeEnd = ChapterSwipeAction.toggleRead.rawValue
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
     @AppStorage(Preferences.Key.readerVolumeButtons) private var volumeButtons = Preferences.Default.readerVolumeButtons
     @AppStorage(Preferences.Key.readerInvertVolumeButtons) private var invertVolumeButtons = Preferences.Default.readerInvertVolumeButtons
 
@@ -31,14 +30,14 @@ public struct SettingsView: View {
                 Group {
                     Section {
                         NavigationLink {
-                            ExtensionsView()
+                            SourcesCatalogView()
                         } label: {
-                            LabeledContent("Extensões Keiyoushi") {
-                                Text("\(repository.supportedSourceCount)/\(repository.totalSourceCount)")
+                            LabeledContent("Catálogo de fontes") {
+                                Text("\(router.totalSourceCount)")
                                     .monospacedDigit()
                             }
                         }
-                        .accessibilityValue("\(repository.supportedSourceCount) de \(repository.totalSourceCount) fontes ativas")
+                        .accessibilityValue("\(router.totalSourceCount) fontes integradas")
 
                         // Antes era a aba "Fontes" do Explorar
                         NavigationLink("Fontes") {
@@ -52,33 +51,31 @@ public struct SettingsView: View {
                         }
                         .diagnosticControl("settings_filter_raw")
 
-                        Toggle("Mostrar fontes +18", isOn: diagnosticBinding($showNsfw, "settings_show_nsfw"))
-                        .diagnosticControl("settings_show_nsfw")
-
                         Button {
                             OperationalDiagnostics.shared.activate("settings_refresh_sources")
-                            Task { await repository.refreshLive() }
+                            Task { await router.probeNativeSources() }
                         } label: {
                             HStack {
-                                Text("Atualizar índice")
+                                Text("Verificar fontes nativas")
                                 Spacer()
-                                if repository.isLoading {
+                                if router.isProbing {
                                     ProgressView()
-                                } else if let updated = repository.lastUpdated {
+                                } else if let updated = router.lastHealthCheck {
                                     Text(updated.formatted(.relative(presentation: .named)))
                                         .foregroundStyle(Theme.inkTertiary)
                                 }
                             }
                         }
                         .diagnosticControl("settings_refresh_sources")
-                        .disabled(repository.isLoading)
+                        .disabled(router.isProbing)
+
+                        if router.unhealthySourceCount > 0 {
+                            Button("Limpar falhas temporárias (\(router.unhealthySourceCount))") {
+                                router.resetAllHealth()
+                            }
+                        }
                     } header: {
                         Text("Fontes")
-                    } footer: {
-                        if let error = repository.lastError {
-                            Text("Falha ao atualizar: \(error)")
-                                .foregroundStyle(Theme.critical)
-                        }
                     }
 
                     Section("Biblioteca") {
@@ -152,7 +149,7 @@ public struct SettingsView: View {
 
                     Section("Sobre") {
                         LabeledContent("Versão", value: appVersion)
-                        LabeledContent("Repositório", value: "keiyoushi/extensions")
+                        LabeledContent("Roteador de fontes", value: "Catálogo próprio (\(router.totalSourceCount))")
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -160,7 +157,7 @@ public struct SettingsView: View {
             .themedList()
             .navigationTitle("Ajustes")
             .navigationDestination(for: SourceRoute.self) { route in
-                if let source = SourceManager.shared.getSource(id: route.id) {
+                if let source = SourceRouter.shared.getSource(id: route.id) {
                     SourceBrowseView(source: source)
                 }
             }

@@ -7,7 +7,7 @@ public final class GlobalComixSource: ThemeSource, MangaSource {
     private static let api = "https://api.globalcomix.com/v1"
     private static let headers = ["x-gc-client": "gck_d0f170d5729446dcb3b55e6b3ebc7bf6", "x-gc-identmode": "cookie"]
 
-    /// Os códigos de idioma do site não são os do Keiyoushi ("br", "jp", "kr"...).
+    /// Os códigos de idioma do site usam convenção própria ("br", "jp", "kr"...).
     private var apiLanguage: String {
         let codes = [
             "sq": "al", "pt-BR": "br", "zh-hans": "cn", "cs": "cz", "da": "dk", "fil": "fo",

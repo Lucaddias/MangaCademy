@@ -1,0 +1,5909 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-09T15:38:47Z",
+  "sources": [
+    {
+      "id": "nexustoons",
+      "name": "NexusToons",
+      "lang": "pt-BR",
+      "baseUrl": "https://nexustoons.com",
+      "tier": "native",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "nexustoons"
+      },
+      "legacyIds": [
+        "5304928452449566995"
+      ]
+    },
+    {
+      "id": "mangadex",
+      "name": "MangaDex",
+      "lang": "all",
+      "baseUrl": "https://mangadex.org",
+      "tier": "native",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangadex"
+      },
+      "legacyIds": [
+        "4638673959522768501",
+        "987803387023224960",
+        "3339599426223341161",
+        "9127464796236242233",
+        "1553736397938752611",
+        "3601180820582582605",
+        "4150470519566206911",
+        "5463447640980279236",
+        "1347402746269051958",
+        "5860541308324630662",
+        "5148895169070562838",
+        "1493666528525752601",
+        "2072928884077964642",
+        "8548374501079910130",
+        "3578612018159256808",
+        "425785191804166217",
+        "6750440049024086587",
+        "2499283573021220255",
+        "2819252027406613931",
+        "8773024089257004344",
+        "8578871918181236609",
+        "8254121249433835847",
+        "4505830566611664829",
+        "8952567078513962586",
+        "5098537545549490547",
+        "3260701926561129943",
+        "1424273154577029558",
+        "6840513937945146538",
+        "4284949320785450865",
+        "3686775439235747344",
+        "3807502156582598786",
+        "1952071260038453057",
+        "1411768577036936240",
+        "1573550798452063564",
+        "8884149958776527952",
+        "3285208643537017688",
+        "764587568075398530",
+        "737986167355114438",
+        "1471784905273036181",
+        "5967745367608513818",
+        "954368055061084457",
+        "4872213291993424667",
+        "3781216447842245147",
+        "8033579885162383068",
+        "2655149515337070132",
+        "5189216366882819742",
+        "4774459486579224459",
+        "2098905203823335614",
+        "3507378005483435886",
+        "2875503798326600410",
+        "4938773340256184018",
+        "6400665728063187402",
+        "1145824452519314725",
+        "4273071356706429527",
+        "6886894829142702925",
+        "1713554459881080228",
+        "3846770256925560569",
+        "5779037855201976894",
+        "72800122520214493",
+        "2838715564514827672",
+        "9194073792736219759"
+      ]
+    },
+    {
+      "id": "comick",
+      "name": "ComicK",
+      "lang": "all",
+      "baseUrl": "https://comick.live",
+      "tier": "native",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "comick"
+      },
+      "legacyIds": [
+        "4972933717624256217"
+      ]
+    },
+    {
+      "id": "weebcentral",
+      "name": "Weeb Central",
+      "lang": "en",
+      "baseUrl": "https://weebcentral.com",
+      "tier": "native",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "weebcentral"
+      },
+      "legacyIds": [
+        "2131019126180322627"
+      ]
+    },
+    {
+      "id": "ky-5182817189941556265",
+      "name": "Comic Fury",
+      "lang": "all",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-6251704791239468278",
+      "name": "Comic Fury",
+      "lang": "en",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-4984634867953711392",
+      "name": "Comic Fury",
+      "lang": "es",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-8655141799625656041",
+      "name": "Comic Fury",
+      "lang": "pt-BR",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-7464199493988606175",
+      "name": "Comic Fury",
+      "lang": "de",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-2880365189708146138",
+      "name": "Comic Fury",
+      "lang": "fr",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-4412608991854703246",
+      "name": "Comic Fury",
+      "lang": "it",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-7974978914502436971",
+      "name": "Comic Fury",
+      "lang": "pl",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-8819952928004218630",
+      "name": "Comic Fury",
+      "lang": "ja",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-6187036261988654925",
+      "name": "Comic Fury",
+      "lang": "zh",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-2995199135797572970",
+      "name": "Comic Fury",
+      "lang": "ru",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-6411256237640188165",
+      "name": "Comic Fury",
+      "lang": "fi",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-501810935334397655",
+      "name": "Comic Fury",
+      "lang": "other",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-2537678488019181229",
+      "name": "Comic Fury (No Text)",
+      "lang": "other",
+      "baseUrl": "https://comicfury.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "comicfury"
+      }
+    },
+    {
+      "id": "ky-6351052922295965587",
+      "name": "FoolSlide Customizable",
+      "lang": "other",
+      "baseUrl": "https://127.0.0.1",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide"
+      }
+    },
+    {
+      "id": "ky-3356591153022230079",
+      "name": "GlobalComix",
+      "lang": "sq",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1187989220698209376",
+      "name": "GlobalComix",
+      "lang": "ar",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-6787452093863347937",
+      "name": "GlobalComix",
+      "lang": "bg",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1751301957307147711",
+      "name": "GlobalComix",
+      "lang": "bn",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-6857041228017945908",
+      "name": "GlobalComix",
+      "lang": "pt-BR",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7151191693036508367",
+      "name": "GlobalComix",
+      "lang": "zh-Hans",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-4590681486679254754",
+      "name": "GlobalComix",
+      "lang": "cs",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-8246492784517686839",
+      "name": "GlobalComix",
+      "lang": "de",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-5048347663546425663",
+      "name": "GlobalComix",
+      "lang": "da",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-5023036788669530148",
+      "name": "GlobalComix",
+      "lang": "el",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1702911211040495914",
+      "name": "GlobalComix",
+      "lang": "en",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-4898409906840499301",
+      "name": "GlobalComix",
+      "lang": "es",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-3091586499988578585",
+      "name": "GlobalComix",
+      "lang": "fa",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-8293773554510083311",
+      "name": "GlobalComix",
+      "lang": "fi",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7193534094270200605",
+      "name": "GlobalComix",
+      "lang": "fil",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1331353277450289630",
+      "name": "GlobalComix",
+      "lang": "fr",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7833228326192857667",
+      "name": "GlobalComix",
+      "lang": "hi",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1139058264127464070",
+      "name": "GlobalComix",
+      "lang": "hu",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-5793414625714246782",
+      "name": "GlobalComix",
+      "lang": "id",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-680772027911898954",
+      "name": "GlobalComix",
+      "lang": "it",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-4966216283610323571",
+      "name": "GlobalComix",
+      "lang": "he",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-5239712539549115551",
+      "name": "GlobalComix",
+      "lang": "ja",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7082086175158655309",
+      "name": "GlobalComix",
+      "lang": "ko",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-4045163592638299384",
+      "name": "GlobalComix",
+      "lang": "ms",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-8660336682320212854",
+      "name": "GlobalComix",
+      "lang": "nl",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-9036722702118837888",
+      "name": "GlobalComix",
+      "lang": "pl",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1914303745574265340",
+      "name": "GlobalComix",
+      "lang": "pt",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-868801900692890109",
+      "name": "GlobalComix",
+      "lang": "ro",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-8611257855285214680",
+      "name": "GlobalComix",
+      "lang": "ru",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-3631246013481179045",
+      "name": "GlobalComix",
+      "lang": "sv",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1644770244825001357",
+      "name": "GlobalComix",
+      "lang": "sl",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-5543642209942020458",
+      "name": "GlobalComix",
+      "lang": "ta",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7868281684851943971",
+      "name": "GlobalComix",
+      "lang": "th",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-2641311214423625823",
+      "name": "GlobalComix",
+      "lang": "tr",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-1335726222164693622",
+      "name": "GlobalComix",
+      "lang": "uk",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-2272106648760140404",
+      "name": "GlobalComix",
+      "lang": "ur",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-6987743887369255757",
+      "name": "GlobalComix",
+      "lang": "vi",
+      "baseUrl": "https://globalcomix.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "globalcomix"
+      }
+    },
+    {
+      "id": "ky-7008887237419113673",
+      "name": "Grabber Zone",
+      "lang": "all",
+      "baseUrl": "https://grabber.zone",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "comics"
+      }
+    },
+    {
+      "id": "ky-4972198006998831006",
+      "name": "HNI-Scantrad",
+      "lang": "all",
+      "baseUrl": "https://hni-scantrad.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-4033172788130537982",
+      "name": "Magical Translators",
+      "lang": "en",
+      "baseUrl": "https://mahoushoujobu.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-8666919453546333116",
+      "name": "Magical Translators",
+      "lang": "es",
+      "baseUrl": "https://mahoushoujobu.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-1289819859468493242",
+      "name": "Magical Translators",
+      "lang": "pl",
+      "baseUrl": "https://mahoushoujobu.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-5763592680824441822",
+      "name": "Manga Ball",
+      "lang": "ar",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-8745608410209813897",
+      "name": "Manga Ball",
+      "lang": "bg",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-215476983335793342",
+      "name": "Manga Ball",
+      "lang": "bn",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-9084885867242726177",
+      "name": "Manga Ball",
+      "lang": "ca",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-7169636154814402936",
+      "name": "Manga Ball",
+      "lang": "cs",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3523848676838462162",
+      "name": "Manga Ball",
+      "lang": "da",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-1966498126669070992",
+      "name": "Manga Ball",
+      "lang": "de",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-5586454452949519981",
+      "name": "Manga Ball",
+      "lang": "el",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-1448906013733277368",
+      "name": "Manga Ball",
+      "lang": "en",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-2111498029521981284",
+      "name": "Manga Ball",
+      "lang": "es",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-5041529786391483797",
+      "name": "Manga Ball",
+      "lang": "fa",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-5403969342368317365",
+      "name": "Manga Ball",
+      "lang": "fi",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-4804845656972446863",
+      "name": "Manga Ball",
+      "lang": "fr",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-2439898977058946574",
+      "name": "Manga Ball",
+      "lang": "he",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3325308670866777803",
+      "name": "Manga Ball",
+      "lang": "hi",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-34408487862399605",
+      "name": "Manga Ball",
+      "lang": "hu",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-2825403839562372201",
+      "name": "Manga Ball",
+      "lang": "id",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3556430745170330371",
+      "name": "Manga Ball",
+      "lang": "it",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-7073775592097997189",
+      "name": "Manga Ball",
+      "lang": "is",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3534664804437641640",
+      "name": "Manga Ball",
+      "lang": "ja",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-6595061459576629533",
+      "name": "Manga Ball",
+      "lang": "ko",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-8772354233322170397",
+      "name": "Manga Ball",
+      "lang": "kn",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-4574102257618973368",
+      "name": "Manga Ball",
+      "lang": "ml",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-8221555371810647857",
+      "name": "Manga Ball",
+      "lang": "ms",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-615885128031081811",
+      "name": "Manga Ball",
+      "lang": "ne",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-5484157652338210397",
+      "name": "Manga Ball",
+      "lang": "nl",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3777339391626194173",
+      "name": "Manga Ball",
+      "lang": "no",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-5768573366655393544",
+      "name": "Manga Ball",
+      "lang": "pl",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-35546023386335815",
+      "name": "Manga Ball",
+      "lang": "pt-BR",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-3357030332736127152",
+      "name": "Manga Ball",
+      "lang": "ro",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-7203647082681930008",
+      "name": "Manga Ball",
+      "lang": "ru",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-8131533018433339643",
+      "name": "Manga Ball",
+      "lang": "sk",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-1966275254426034210",
+      "name": "Manga Ball",
+      "lang": "sl",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-7985165645382797194",
+      "name": "Manga Ball",
+      "lang": "sq",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-4654428466578189678",
+      "name": "Manga Ball",
+      "lang": "sr",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-4940984854904039527",
+      "name": "Manga Ball",
+      "lang": "sv",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-1133911619191823359",
+      "name": "Manga Ball",
+      "lang": "ta",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-6778483817278233868",
+      "name": "Manga Ball",
+      "lang": "th",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-8648105733020574748",
+      "name": "Manga Ball",
+      "lang": "tr",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-6193642890428176406",
+      "name": "Manga Ball",
+      "lang": "uk",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-117702463567484484",
+      "name": "Manga Ball",
+      "lang": "vi",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-1555837267200004397",
+      "name": "Manga Ball",
+      "lang": "zh",
+      "baseUrl": "https://mangaball.com",
+      "tier": "platform",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangaball"
+      }
+    },
+    {
+      "id": "ky-2886862669347225416",
+      "name": "Miau Scan",
+      "lang": "es",
+      "baseUrl": "https://leemiau.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6705370418823255358",
+      "name": "Miau Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://leemiau.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6815287454679474132",
+      "name": "NamiComi",
+      "lang": "en",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7830959603474646022",
+      "name": "NamiComi",
+      "lang": "ar",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7871287213449294583",
+      "name": "NamiComi",
+      "lang": "bg",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-5335008997233394468",
+      "name": "NamiComi",
+      "lang": "ca",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-1163192659786040070",
+      "name": "NamiComi",
+      "lang": "zh-Hans",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7859611418350123856",
+      "name": "NamiComi",
+      "lang": "zh-Hant",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-2037282477963681758",
+      "name": "NamiComi",
+      "lang": "cs",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7548417938714777333",
+      "name": "NamiComi",
+      "lang": "da",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7846542287071503597",
+      "name": "NamiComi",
+      "lang": "fil",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-2688801006759321823",
+      "name": "NamiComi",
+      "lang": "fr",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-6619013782987672377",
+      "name": "NamiComi",
+      "lang": "de",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-961340698570426919",
+      "name": "NamiComi",
+      "lang": "he",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-5974308089281665684",
+      "name": "NamiComi",
+      "lang": "hi",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7787558791584052317",
+      "name": "NamiComi",
+      "lang": "hu",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-1325956500558078102",
+      "name": "NamiComi",
+      "lang": "id",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-5975471501347973768",
+      "name": "NamiComi",
+      "lang": "it",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-6873060443067341608",
+      "name": "NamiComi",
+      "lang": "ja",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-1524915323009957887",
+      "name": "NamiComi",
+      "lang": "ko",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-6113965282317121452",
+      "name": "NamiComi",
+      "lang": "ms",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-5296681357952677059",
+      "name": "NamiComi",
+      "lang": "pl",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-1401973320108574400",
+      "name": "NamiComi",
+      "lang": "pt-BR",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-4804474291848639489",
+      "name": "NamiComi",
+      "lang": "pt",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-296214928329015811",
+      "name": "NamiComi",
+      "lang": "ru",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-3720618907480183068",
+      "name": "NamiComi",
+      "lang": "es-419",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7482985666811016125",
+      "name": "NamiComi",
+      "lang": "es",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-6825567325220655211",
+      "name": "NamiComi",
+      "lang": "th",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-1404231504220588104",
+      "name": "NamiComi",
+      "lang": "tr",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-7458865308108369667",
+      "name": "NamiComi",
+      "lang": "uk",
+      "baseUrl": "https://namicomi.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "namicomi"
+      }
+    },
+    {
+      "id": "ky-2522335540328470744",
+      "name": "Webtoons.com",
+      "lang": "en",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-8749627068478740298",
+      "name": "Webtoons.com",
+      "lang": "id",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-3330861233813615504",
+      "name": "Webtoons.com",
+      "lang": "th",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-8664735734660636295",
+      "name": "Webtoons.com",
+      "lang": "es",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-8251758253314457060",
+      "name": "Webtoons.com",
+      "lang": "fr",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-2959982438613576472",
+      "name": "Webtoons.com",
+      "lang": "zh-Hant",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-1486822823904297379",
+      "name": "Webtoons.com",
+      "lang": "de",
+      "baseUrl": "https://www.webtoons.com",
+      "tier": "platform",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "webtoons"
+      }
+    },
+    {
+      "id": "ky-2056490261402651047",
+      "name": "Anyone Manga",
+      "lang": "ar",
+      "baseUrl": "https://anyonemanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-8112280317896333809",
+      "name": "أريا مانجا",
+      "lang": "ar",
+      "baseUrl": "https://ar.kenmanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-2482399499047903203",
+      "name": "Azora",
+      "lang": "ar",
+      "baseUrl": "https://azorafly.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-7487319247633385575",
+      "name": "Comic Verse",
+      "lang": "ar",
+      "baseUrl": "https://arcomixverse.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-886527590434722171",
+      "name": "Despair Manga",
+      "lang": "ar",
+      "baseUrl": "https://despair-world.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5702082694566979718",
+      "name": "شبكة كونان العربية",
+      "lang": "ar",
+      "baseUrl": "https://manga.detectiveconanar.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-917436262447415426",
+      "name": "Hijala",
+      "lang": "ar",
+      "baseUrl": "https://hijala.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-4177563748162518441",
+      "name": "Hizo Manga",
+      "lang": "ar",
+      "baseUrl": "https://hizomanga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "serie"
+      }
+    },
+    {
+      "id": "ky-3209001028102012989",
+      "name": "Lava Scans",
+      "lang": "ar",
+      "baseUrl": "https://lavascans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-323105186892383931",
+      "name": "Loner Translations",
+      "lang": "ar",
+      "baseUrl": "https://loner-tl.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-1073624495230267708",
+      "name": "مانجا العاشق",
+      "lang": "ar",
+      "baseUrl": "https://3asq.online",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjaxPaginated"
+      }
+    },
+    {
+      "id": "ky-7109397520501699498",
+      "name": "Manga Ai Land",
+      "lang": "ar",
+      "baseUrl": "https://manga-ai-land.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga",
+        "chapterCategory": "فصل"
+      }
+    },
+    {
+      "id": "ky-918460697583900080",
+      "name": "مانجا ليك",
+      "lang": "ar",
+      "baseUrl": "https://mangalik.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-3568795724496898351",
+      "name": "مانجا لينك",
+      "lang": "ar",
+      "baseUrl": "https://link-manga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaPage"
+      }
+    },
+    {
+      "id": "ky-2589550143244611118",
+      "name": "MangaLionz",
+      "lang": "ar",
+      "baseUrl": "https://manga-lionz.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-2436176998646301840",
+      "name": "MangaSpark",
+      "lang": "ar",
+      "baseUrl": "https://sparkmanga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "AdminAjax"
+      }
+    },
+    {
+      "id": "ky-6058166507489091982",
+      "name": "Manga Starz",
+      "lang": "ar",
+      "baseUrl": "https://starzmanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-743599002989616408",
+      "name": "Manhatok",
+      "lang": "ar",
+      "baseUrl": "https://manhatok.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4966914277555229831",
+      "name": "Murim",
+      "lang": "ar",
+      "baseUrl": "https://www.murim.site",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-2102294221965772686",
+      "name": "Niji Translations",
+      "lang": "ar",
+      "baseUrl": "https://niji-translations.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "AdminAjax"
+      }
+    },
+    {
+      "id": "ky-335499577904379512",
+      "name": "مانجا اون لاين",
+      "lang": "ar",
+      "baseUrl": "https://onma.top",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mmrcms"
+      }
+    },
+    {
+      "id": "ky-5634203247016722993",
+      "name": "Orca Manga",
+      "lang": "ar",
+      "baseUrl": "https://infinity896.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-6170348197605244575",
+      "name": "XSano Manga",
+      "lang": "ar",
+      "baseUrl": "https://www.xsano-manga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4337506350787725909",
+      "name": "Yokai",
+      "lang": "ar",
+      "baseUrl": "https://yokai-team.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4406556873729219957",
+      "name": "Utsukushii",
+      "lang": "bg",
+      "baseUrl": "https://utsukushii-bg.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mmrcms",
+        "popularPath": "manga-list"
+      }
+    },
+    {
+      "id": "ky-8513894820944573933",
+      "name": "Akaza Scans",
+      "lang": "en",
+      "baseUrl": "https://akazascans.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8904806262353429205",
+      "name": "Anisa Scans",
+      "lang": "en",
+      "baseUrl": "https://anisascans.in",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-626267698662819838",
+      "name": "Aqua Manga",
+      "lang": "en",
+      "baseUrl": "https://aquareader.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-8861274191478178487",
+      "name": "Arena Scans",
+      "lang": "en",
+      "baseUrl": "https://arenascan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-734404203508686053",
+      "name": "Art Lapsa",
+      "lang": "en",
+      "baseUrl": "https://artlapsa.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-2076371496779298312",
+      "name": "Asmodeus Scans",
+      "lang": "en",
+      "baseUrl": "https://asmotoon.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoappv2"
+      }
+    },
+    {
+      "id": "ky-1931493862544259486",
+      "name": "Aster Scans",
+      "lang": "en",
+      "baseUrl": "https://asterscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-427734044452073936",
+      "name": "Athrea Scans",
+      "lang": "en",
+      "baseUrl": "https://athreascans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-2529980242070778875",
+      "name": "Battle In 5 Seconds After Meeting",
+      "lang": "en",
+      "baseUrl": "https://www.deatte5.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-7909401032149692930",
+      "name": "Borat Scans",
+      "lang": "en",
+      "baseUrl": "https://boratscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5944672760629857205",
+      "name": "Bun Manga",
+      "lang": "en",
+      "baseUrl": "https://bunmanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-3544369893051520689",
+      "name": "Cocomic",
+      "lang": "en",
+      "baseUrl": "https://cocomic.co",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-499082788596590240",
+      "name": "Comic Asura",
+      "lang": "en",
+      "baseUrl": "https://comicasura.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-370316150648855996",
+      "name": "Danke fürs Lesen",
+      "lang": "en",
+      "baseUrl": "https://danke.moe",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-4722346859737894698",
+      "name": "Death Toll Scans",
+      "lang": "en",
+      "baseUrl": "https://reader.deathtollscans.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide"
+      }
+    },
+    {
+      "id": "ky-7432245132662185058",
+      "name": "Decadence Scans",
+      "lang": "en",
+      "baseUrl": "https://reader.decadencescans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-6573506892686767219",
+      "name": "DragonTea",
+      "lang": "en",
+      "baseUrl": "https://dragontea.ink",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "novel"
+      }
+    },
+    {
+      "id": "ky-8358420357808595754",
+      "name": "Eris Scans",
+      "lang": "en",
+      "baseUrl": "https://erisscans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-1124131000360667434",
+      "name": "Scythe Scans",
+      "lang": "en",
+      "baseUrl": "https://scythescans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1911019612901009263",
+      "name": "Eva Scans",
+      "lang": "en",
+      "baseUrl": "https://evascans.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-27704135061035291",
+      "name": "Frieren Online",
+      "lang": "en",
+      "baseUrl": "https://www.frieren.online",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-5246625723235112128",
+      "name": "GakaMangas",
+      "lang": "en",
+      "baseUrl": "https://gakamangas.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-4598626990187882152",
+      "name": "GalaxyDegenScans",
+      "lang": "en",
+      "baseUrl": "https://gdscans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3694940277826033657",
+      "name": "Gourmet Scans",
+      "lang": "en",
+      "baseUrl": "https://gourmetsupremacy.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "project",
+        "ajaxTemplate": "wp-manga/content/content-archive"
+      }
+    },
+    {
+      "id": "ky-8588684547293952127",
+      "name": "Grim Scans",
+      "lang": "en",
+      "baseUrl": "https://grimscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-4637971935551651734",
+      "name": "Guya",
+      "lang": "en",
+      "baseUrl": "https://guya.cubari.moe",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-593241987912872030",
+      "name": "Hachirumi",
+      "lang": "en",
+      "baseUrl": "https://hachirumi.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "guya"
+      }
+    },
+    {
+      "id": "ky-4351130568935854113",
+      "name": "Hades Scans",
+      "lang": "en",
+      "baseUrl": "https://hadesscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-454381816904772144",
+      "name": "Hijala Scans",
+      "lang": "en",
+      "baseUrl": "https://en-hijala.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-3876544289472679486",
+      "name": "Hunlight Comics",
+      "lang": "en",
+      "baseUrl": "https://hunlightcomics.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5727368826344311935",
+      "name": "Jinmangas",
+      "lang": "en",
+      "baseUrl": "https://mangafree.info",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5815628626283130746",
+      "name": "KaliScan.org (unoriginal)",
+      "lang": "en",
+      "baseUrl": "https://kaliscan.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-7831933086917318633",
+      "name": "Ken Scans",
+      "lang": "en",
+      "baseUrl": "https://kencomics.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-2816768640766208312",
+      "name": "Kewn Scans",
+      "lang": "en",
+      "baseUrl": "https://kewnscans.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-9153097368891994905",
+      "name": "King of Shojo",
+      "lang": "en",
+      "baseUrl": "https://kingofshojo.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3112384885023225761",
+      "name": "Kissmanga.in",
+      "lang": "en",
+      "baseUrl": "https://kissmanga.in",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "kissmanga"
+      }
+    },
+    {
+      "id": "ky-4307007494151154546",
+      "name": "KSGroupScans",
+      "lang": "en",
+      "baseUrl": "https://ksgroupscans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-7947062020376654174",
+      "name": "Kun Manga Online",
+      "lang": "en",
+      "baseUrl": "https://www.kunmanga.online",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-7925933833035450162",
+      "name": "Lagoon Scans",
+      "lang": "en",
+      "baseUrl": "https://lagoonscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8802607595629671202",
+      "name": "LHTranslation",
+      "lang": "en",
+      "baseUrl": "https://lhtranslation.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4480996639887718467",
+      "name": "Lily Manga",
+      "lang": "en",
+      "baseUrl": "https://lilymanga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "gl"
+      }
+    },
+    {
+      "id": "ky-8622937201319058235",
+      "name": "LinkManga",
+      "lang": "en",
+      "baseUrl": "https://linkmanga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-3971812949560196318",
+      "name": "Lovesjane Scans",
+      "lang": "en",
+      "baseUrl": "https://lovesjane.site",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated"
+      }
+    },
+    {
+      "id": "ky-4513668905743562887",
+      "name": "Luna Toons",
+      "lang": "en",
+      "baseUrl": "https://lunatoons.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "keyoappv2"
+      }
+    },
+    {
+      "id": "ky-2136088453725931591",
+      "name": "MadaraDex",
+      "lang": "en",
+      "baseUrl": "https://madaradex.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "title"
+      }
+    },
+    {
+      "id": "ky-9025563662441338944",
+      "name": "Madara Scans",
+      "lang": "en",
+      "baseUrl": "https://madarascans.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-1589747287364201069",
+      "name": "Magus Manga",
+      "lang": "en",
+      "baseUrl": "https://magustoon.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-2964723819258267786",
+      "name": "Manga District",
+      "lang": "en",
+      "baseUrl": "https://mangadistrict.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "mangaSubString": "series"
+      }
+    },
+    {
+      "id": "ky-5229341270935044914",
+      "name": "Manga Eclipse",
+      "lang": "en",
+      "baseUrl": "https://mangaeclipse.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-8144054169452081697",
+      "name": "MangaFox.fun",
+      "lang": "en",
+      "baseUrl": "https://mangafox.fun",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mf01"
+      }
+    },
+    {
+      "id": "ky-8173282214298911566",
+      "name": "MangaGG",
+      "lang": "en",
+      "baseUrl": "https://mangagg.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated",
+        "mangaSubString": "comic"
+      }
+    },
+    {
+      "id": "ky-1406386535599331231",
+      "name": "MangaHe",
+      "lang": "en",
+      "baseUrl": "https://mangahe.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-3901872639081578162",
+      "name": "MangaHere.onl",
+      "lang": "en",
+      "baseUrl": "https://mangahere.onl",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mh01"
+      }
+    },
+    {
+      "id": "ky-4758858684982406533",
+      "name": "MangaHub",
+      "lang": "en",
+      "baseUrl": "https://mangahub.io",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "m01"
+      }
+    },
+    {
+      "id": "ky-6491120161556233904",
+      "name": "Mangakakalot.fun",
+      "lang": "en",
+      "baseUrl": "https://mangakakalot.fun",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mn01"
+      }
+    },
+    {
+      "id": "ky-678343830630527432",
+      "name": "MangaNel",
+      "lang": "en",
+      "baseUrl": "https://manganel.me",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mn05"
+      }
+    },
+    {
+      "id": "ky-5320360676060919240",
+      "name": "MangaOnline.fun",
+      "lang": "en",
+      "baseUrl": "https://mangaonline.fun",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "m02"
+      }
+    },
+    {
+      "id": "ky-2031498907928923621",
+      "name": "MangaOwl.io (unoriginal)",
+      "lang": "en",
+      "baseUrl": "https://mangaowl.io",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "read-1"
+      }
+    },
+    {
+      "id": "ky-7661417715431651982",
+      "name": "MangaPanda.onl",
+      "lang": "en",
+      "baseUrl": "https://mangapanda.onl",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mr02"
+      }
+    },
+    {
+      "id": "ky-2527199067559866087",
+      "name": "MangaReader.site",
+      "lang": "en",
+      "baseUrl": "https://mangareader.site",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mr01"
+      }
+    },
+    {
+      "id": "ky-2681651342533848540",
+      "name": "MangaRead.org",
+      "lang": "en",
+      "baseUrl": "https://www.mangaread.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3606721916149050760",
+      "name": "Mangasushi",
+      "lang": "en",
+      "baseUrl": "https://mangasushi.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3478835885302345699",
+      "name": "Mangatellers",
+      "lang": "en",
+      "baseUrl": "https://reader.mangatellers.gr",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide"
+      }
+    },
+    {
+      "id": "ky-868511056418443637",
+      "name": "MangaToday",
+      "lang": "en",
+      "baseUrl": "https://mangatoday.fun",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "m03"
+      }
+    },
+    {
+      "id": "ky-1983630122600815139",
+      "name": "Manga Trend",
+      "lang": "en",
+      "baseUrl": "https://mangatrend.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-7638481723868333116",
+      "name": "ManhuaHot",
+      "lang": "en",
+      "baseUrl": "https://manhuahot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-3544957587727489204",
+      "name": "Manhuanext",
+      "lang": "en",
+      "baseUrl": "https://manhuanext.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-9030178752551947945",
+      "name": "Manhua Plus",
+      "lang": "en",
+      "baseUrl": "https://manhuaplus.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-1903782575226230108",
+      "name": "ManhuaTop",
+      "lang": "en",
+      "baseUrl": "https://manhuatop.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "manhua",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-4005973248538140146",
+      "name": "ManhuaUS",
+      "lang": "en",
+      "baseUrl": "https://manhuaus.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-397029358682805931",
+      "name": "ManhwaBuddy",
+      "lang": "en",
+      "baseUrl": "https://manhwabuddy.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga"
+      }
+    },
+    {
+      "id": "ky-562792527363909585",
+      "name": "Manhwaddict",
+      "lang": "en",
+      "baseUrl": "https://manhwaddict.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga",
+        "searchParam": "q"
+      }
+    },
+    {
+      "id": "ky-7576857265985588198",
+      "name": "ManhwaGalaxy",
+      "lang": "en",
+      "baseUrl": "https://manhwagalaxy.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga",
+        "searchParam": "q"
+      }
+    },
+    {
+      "id": "ky-3663840686576348637",
+      "name": "ManhwaNex",
+      "lang": "en",
+      "baseUrl": "https://manhwanex.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-6460882153975501439",
+      "name": "ManhwaOnline",
+      "lang": "en",
+      "baseUrl": "https://manhwaonline.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga",
+        "popularPath": "webtoons"
+      }
+    },
+    {
+      "id": "ky-3315938131690984352",
+      "name": "Manhwa Reads",
+      "lang": "en",
+      "baseUrl": "https://manhwareads.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3590279382085161370",
+      "name": "Manhwa Toon",
+      "lang": "en",
+      "baseUrl": "https://www.manhwatoon.me",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5177484976652938680",
+      "name": "Manhwatop",
+      "lang": "en",
+      "baseUrl": "https://manhwatop.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-3314074618469377356",
+      "name": "MeiToon",
+      "lang": "en",
+      "baseUrl": "https://meitoon.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-80073424419623517",
+      "name": "Mist Scans",
+      "lang": "en",
+      "baseUrl": "https://mistscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-5524031489110351257",
+      "name": "MurimScan",
+      "lang": "en",
+      "baseUrl": "https://www.murimscans.site",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-3024771939240549070",
+      "name": "NexComic",
+      "lang": "en",
+      "baseUrl": "https://nexcomic.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3025454996745441538",
+      "name": "Nyanu Kafe",
+      "lang": "en",
+      "baseUrl": "https://nyanukafe.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-419822582289753882",
+      "name": "Nyx Scans",
+      "lang": "en",
+      "baseUrl": "https://nyxscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-6314378952940608115",
+      "name": "1Manga.co",
+      "lang": "en",
+      "baseUrl": "https://1manga.co",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mn03"
+      }
+    },
+    {
+      "id": "ky-1622381620031536307",
+      "name": "OneManga.info",
+      "lang": "en",
+      "baseUrl": "https://onemanga.info",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangahub",
+        "mangaSource": "mn02"
+      }
+    },
+    {
+      "id": "ky-7776050777496310004",
+      "name": "Orion Scans",
+      "lang": "en",
+      "baseUrl": "https://orion-scans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-8692263513374836785",
+      "name": "Rage Scans",
+      "lang": "en",
+      "baseUrl": "https://ragescans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5160001879976399540",
+      "name": "Raven Scans",
+      "lang": "en",
+      "baseUrl": "https://ravenscans.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/manga"
+      }
+    },
+    {
+      "id": "ky-3017959474962204247",
+      "name": "Razure",
+      "lang": "en",
+      "baseUrl": "https://razure.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-8930801332831394412",
+      "name": "Read Attack on Titan Shingeki no Kyojin Manga",
+      "lang": "en",
+      "baseUrl": "https://ww12.readsnk.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Shingeki No Kyojin",
+            "/manga/shingeki-no-kyojin/"
+          ],
+          [
+            "Colored",
+            "/manga/shingeki-no-kyojin-colored/"
+          ],
+          [
+            "Before the Fall",
+            "/manga/shingeki-no-kyojin-before-the-fall/"
+          ],
+          [
+            "Lost Girls",
+            "/manga/shingeki-no-kyojin-lost-girls/"
+          ],
+          [
+            "No Regrets",
+            "/manga/attack-on-titan-no-regrets/"
+          ],
+          [
+            "Junior High",
+            "/manga/attack-on-titan-junior-high/"
+          ],
+          [
+            "Guidebook",
+            "/manga/attack-on-titan-guidebook-inside-outside/"
+          ],
+          [
+            "Harsh Mistress",
+            "/manga/attack-on-titan-harsh-mistress-of-the-city/"
+          ],
+          [
+            "Anthology",
+            "/manga/attack-on-titan-anthology/"
+          ],
+          [
+            "Art Book",
+            "/manga/attack-on-titan-exclusive-art-book/"
+          ],
+          [
+            "Spoof",
+            "/manga/spoof-on-titan/"
+          ],
+          [
+            "No Regrets Colored",
+            "/manga/attack-on-titan-no-regrets-colored/"
+          ],
+          [
+            "BTF Light Novel",
+            "/manga/attack-on-titan-before-the-fall-light-novel/"
+          ],
+          [
+            "Best of SNK",
+            "/manga/the-best-of-attack-on-titan-in-color/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-4917014756556380981",
+      "name": "Read Berserk Manga",
+      "lang": "en",
+      "baseUrl": "https://readberserk.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Berserk",
+            "/manga/berserk/"
+          ],
+          [
+            "Guidebook",
+            "/manga/berserk-official-guidebook/"
+          ],
+          [
+            "Colored",
+            "/manga/berserk-colored/"
+          ],
+          [
+            "Duranki",
+            "/manga/duranki/"
+          ],
+          [
+            "Gigantomakhia",
+            "/manga/gigantomakhia/"
+          ],
+          [
+            "Futatabi",
+            "/manga/futatabi/"
+          ],
+          [
+            "Berserk Spoilers & RAW",
+            "/manga/berserk-spoilers-raw/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-6485938153129890061",
+      "name": "Read Black Clover Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww10.readblackclover.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Black Clover",
+            "/manga/black-clover/"
+          ],
+          [
+            "Fan Colored",
+            "/manga/black-clover-colored/"
+          ],
+          [
+            "Hungry Joker",
+            "/manga/hungry-joker/"
+          ],
+          [
+            "Gaiden",
+            "/manga/black-clover-gaiden-quartet-knights/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-1330793582354406642",
+      "name": "Read Fairy Tail & Edens Zero Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww9.readfairytail.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Eden's Zero",
+            "/manga/edens-zero/"
+          ],
+          [
+            "Fairy Tail",
+            "/manga/fairy-tail/"
+          ],
+          [
+            "FT Zero",
+            "/manga/fairy-tail-zero/"
+          ],
+          [
+            "FT City Hero",
+            "/manga/fairy-tail-city-hero/"
+          ],
+          [
+            "Hero’s",
+            "/manga/heros/"
+          ],
+          [
+            "FT Happy Adv",
+            "/manga/fairy-tail-happys-grand-adventure/"
+          ],
+          [
+            "FT 100 Year",
+            "/manga/fairy-tail-100-years-quest/"
+          ],
+          [
+            "FT Ice Trail",
+            "/manga/fairy-tail-ice-trail/"
+          ],
+          [
+            "FT x Taizai",
+            "/manga/fairy-tail-x-nanatsu-no-taizai-christmas-special/"
+          ],
+          [
+            "Parasyte x FT",
+            "/manga/parasyte-x-fairy-tail/"
+          ],
+          [
+            "Gaiden 1",
+            "/manga/fairy-tail-gaiden-raigo-issen/"
+          ],
+          [
+            "FT x Rave",
+            "/manga/fairy-tail-x-rave/"
+          ],
+          [
+            "Monster Hunter",
+            "/manga/monster-hunter-orage/"
+          ],
+          [
+            "Rave Master",
+            "/manga/rave-master/"
+          ],
+          [
+            "Dead Rock",
+            "/manga/dead-rock/"
+          ],
+          [
+            "Fairy Girls",
+            "/manga/fairy-girls/"
+          ],
+          [
+            "Gaiden 4",
+            "/manga/fairy-tail-gaiden-raigo-issen/"
+          ],
+          [
+            "Gaiden 2",
+            "/manga/fairy-tail-gaiden-kengami-no-souryuu/"
+          ],
+          [
+            "Gaiden 3",
+            "/manga/fairy-tail-gaiden-road-knight/"
+          ],
+          [
+            "FT x 7DS",
+            "/manga/fairy-tail-x-nanatsu-no-taizai-christmas-special/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-808850989053853006",
+      "name": "Read Jujutsu Kaisen Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww6.readjujutsukaisen.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Jujutsu Kaisen",
+            "/manga/jujutsu-kaisen/"
+          ],
+          [
+            "Jujutsu Kaisen 0",
+            "/manga/jujutsu-kaisen-0/"
+          ],
+          [
+            "JJK Colored",
+            "/manga/jujutsu-kaisen-colored/"
+          ],
+          [
+            "Fan Scan",
+            "/manga/jujutsu-kaisen-fan-scan/"
+          ],
+          [
+            "JJK Light Novel",
+            "/manga/jujutsu-kaisen-first-light-novel/"
+          ],
+          [
+            "2nd Light Novel",
+            "/manga/jujutsu-kaisen-second-light-novel/"
+          ],
+          [
+            "No.9",
+            "/manga/no-9/"
+          ],
+          [
+            "Fanbook",
+            "/manga/jujutsu-kaisen-official-fanbook/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-7952360835727640966",
+      "name": "Read Kingdom Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww6.readkingdom.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Kingdom",
+            "/manga/kingdom/"
+          ],
+          [
+            "Li Mu",
+            "/manga/li-mu/"
+          ],
+          [
+            "Meng Wu & Chu Zi",
+            "/manga/meng-wu-and-chu-zi-one-shot/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-3945031984510180731",
+      "name": "Read Nanatsu no Taizai 7 Deadly Sins Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww8.read7deadlysins.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Four Horsemen of the Apocalypse",
+            "/manga/four-horsemen-of-the-apocalypse/"
+          ],
+          [
+            "7DS: School",
+            "/manga/mayoe-nanatsu-no-taizai-gakuen/"
+          ],
+          [
+            "7DS:7 Days",
+            "/manga/nanatsu-no-taizai-seven-days/"
+          ],
+          [
+            "7DS:Vampires",
+            "/manga/nanatsu-no-taizai-vampires-of-edinburgh/"
+          ],
+          [
+            "Queen of Altar",
+            "/manga/the-queen-of-the-altar/"
+          ],
+          [
+            "7DS: 7 Colors",
+            "/manga/nanatsu-no-taizai-nanairo-no-tsuioku/"
+          ],
+          [
+            "7DS x FT",
+            "/manga/fairy-tail-x-nanatsu-no-taizai-christmas-special/"
+          ],
+          [
+            "Kongou Banchou",
+            "/manga/kongou-banchou/"
+          ],
+          [
+            "7DS:7 Scars",
+            "/manga/nanatsu-no-taizai-the-seven-scars-which-they-left-behind/"
+          ],
+          [
+            "7 Deadly Sins",
+            "/manga/nanatsu-no-taizai/"
+          ],
+          [
+            "Mokushiroku no Yonkishi",
+            "/manga/four-horsemen-of-the-apocalypse/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-1061544757733451419",
+      "name": "Read One Piece Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww13.readonepiece.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "One Piece",
+            "/manga/one-piece/"
+          ],
+          [
+            "Colored",
+            "/manga/one-piece-digital-colored-comics/"
+          ],
+          [
+            "Soma x Sanji",
+            "/manga/shokugeki-no-sanji-one-shot/"
+          ],
+          [
+            "OP x Toriko",
+            "/manga/one-piece-x-toriko/"
+          ],
+          [
+            "Party",
+            "/manga/one-piece-party/"
+          ],
+          [
+            "DB x OP",
+            "/manga/dragon-ball-x-one-piece/"
+          ],
+          [
+            "Wanted!",
+            "/manga/wanted-one-piece/"
+          ],
+          [
+            "Ace's Story",
+            "/manga/one-piece-ace-s-story/"
+          ],
+          [
+            "Omake",
+            "/manga/one-piece-omake/"
+          ],
+          [
+            "Vivre Card",
+            "/manga/vivre-card-databook/"
+          ],
+          [
+            "Pirate Recipes",
+            "/manga/one-piece-pirate-recipes/"
+          ],
+          [
+            "Databook",
+            "/manga/one-piece-databook/"
+          ],
+          [
+            "Ace's Story Manga",
+            "/manga/one-piece-ace-story-manga/"
+          ],
+          [
+            "OP Academy",
+            "/manga/one-piece-academy/"
+          ],
+          [
+            "MONSTERS",
+            "/manga/monsters/"
+          ],
+          [
+            "Zoro Novel",
+            "/manga/one-piece-novel-zoro/"
+          ],
+          [
+            "OP in Love",
+            "/manga/one-piece-in-love/"
+          ],
+          [
+            "Heroines",
+            "/manga/one-piece-novel-heroines/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-8254209929759906152",
+      "name": "Read One-Punch Man Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww7.readopm.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "One Punch Man",
+            "/manga/one-punch-man/"
+          ],
+          [
+            "Official",
+            "/manga/one-punch-man-official/"
+          ],
+          [
+            "Onepunch-Man (ONE)",
+            "/manga/onepunch-man-one/"
+          ],
+          [
+            "Colored",
+            "/manga/one-punch-man-colored/"
+          ],
+          [
+            "Mob Psycho 100",
+            "/manga/mob-psycho-100/"
+          ],
+          [
+            "Reigen",
+            "/manga/reigen/"
+          ],
+          [
+            "Versus (ONE)",
+            "/manga/versus/"
+          ],
+          [
+            "Bug Ego",
+            "/manga/bug-ego/"
+          ],
+          [
+            "Eyeshield 21",
+            "/manga/eyeshield-21/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-1374366734159205648",
+      "name": "Read Solo Leveling Manga Manhwa Online",
+      "lang": "en",
+      "baseUrl": "https://ww4.readsololeveling.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Solo Leveling Manhwa",
+            "/manga/solo-leveling/"
+          ],
+          [
+            "Solo Leveling Light Novel",
+            "/manga/solo-leveling-light-novel/"
+          ],
+          [
+            "Solo Leveling : Ragnarok",
+            "/manga/solo-leveling-ragnarok/"
+          ],
+          [
+            "SL: Ragnarok Novel",
+            "/manga/solo-leveling-ragnarok-novel/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-6468833665354206027",
+      "name": "Read Tokyo Ghoul Re & Tokyo Ghoul Manga Online",
+      "lang": "en",
+      "baseUrl": "https://ww12.tokyoghoulre.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": [
+          [
+            "Tokyo Ghoul",
+            "/manga/tokyo-ghoul/"
+          ],
+          [
+            "Tokyo Ghoul Jack",
+            "/manga/tokyo-ghoul-jack/"
+          ],
+          [
+            "Tokyo Ghoul: re Colored",
+            "/manga/tokyo-ghoulre-colored/"
+          ],
+          [
+            "Gorilla",
+            "/manga/this-gorilla-will-die-in-1-day/"
+          ],
+          [
+            "Zakki",
+            "/manga/tokyo-ghoul-zakki/"
+          ],
+          [
+            "Light Novel",
+            "/manga/tokyo-ghoul-re-light-novels/"
+          ],
+          [
+            "Choujin X",
+            "/manga/choujin-x/"
+          ],
+          [
+            "Tokyo Ghoul re",
+            "/manga/tokyo-ghoulre/"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ky-3447464472094373275",
+      "name": "Renascans",
+      "lang": "en",
+      "baseUrl": "https://renascans.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken"
+      }
+    },
+    {
+      "id": "ky-8220771912098311271",
+      "name": "RitharScans",
+      "lang": "en",
+      "baseUrl": "https://ritharscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-3062320139670175675",
+      "name": "Rizz Comic",
+      "lang": "en",
+      "baseUrl": "https://rizzfables.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-830150807344972132",
+      "name": "RokariComics",
+      "lang": "en",
+      "baseUrl": "https://rokaricomics.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-4870917758913494428",
+      "name": "S2Manga",
+      "lang": "en",
+      "baseUrl": "https://s2read.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-1931508394363321246",
+      "name": "Sana Scans",
+      "lang": "en",
+      "baseUrl": "https://sanascans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "iken",
+        "perPage": 30
+      }
+    },
+    {
+      "id": "ky-8546397272954539389",
+      "name": "Setsu Scans",
+      "lang": "en",
+      "baseUrl": "https://setsuscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5804710058654490234",
+      "name": "Siren Scans",
+      "lang": "en",
+      "baseUrl": "https://sirenscans.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoappv2"
+      }
+    },
+    {
+      "id": "ky-5756634909776784131",
+      "name": "Sleepy Translations",
+      "lang": "en",
+      "baseUrl": "https://sleepytranslations.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-1061713767402958340",
+      "name": "Genz Toons",
+      "lang": "en",
+      "baseUrl": "https://genztoons.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-2848420679472350044",
+      "name": "Thunder Scans",
+      "lang": "en",
+      "baseUrl": "https://en-thunderscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/comics"
+      }
+    },
+    {
+      "id": "ky-9063123408669132087",
+      "name": "TimelessToons",
+      "lang": "en",
+      "baseUrl": "https://timelesstoons.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-2054192099319007885",
+      "name": "ToonGod",
+      "lang": "en",
+      "baseUrl": "https://www.toongod.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "mangaSubString": "webtoons"
+      }
+    },
+    {
+      "id": "ky-339438238793535753",
+      "name": "ToonGod (Unoriginal)",
+      "lang": "en",
+      "baseUrl": "https://toongod.cc",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga",
+        "popularPath": "webtoons"
+      }
+    },
+    {
+      "id": "ky-5190569675461947007",
+      "name": "Toonily",
+      "lang": "en",
+      "baseUrl": "https://toonily.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "serie",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-5404499323728358840",
+      "name": "Toonizy",
+      "lang": "en",
+      "baseUrl": "https://toonizy.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "webtoon"
+      }
+    },
+    {
+      "id": "ky-368848319592333339",
+      "name": "Top Manhua",
+      "lang": "en",
+      "baseUrl": "https://mangatop.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated",
+        "mangaSubString": "series",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-6293890187960663957",
+      "name": "TopManhua.fan",
+      "lang": "en",
+      "baseUrl": "https://www.topmanhua.fan",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "mangaSubString": "manhua"
+      }
+    },
+    {
+      "id": "ky-6421630287504544593",
+      "name": "TopManhua.net",
+      "lang": "en",
+      "baseUrl": "https://topmanhua.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-7174981474350393136",
+      "name": "Tower Of God Manga Online",
+      "lang": "en",
+      "baseUrl": "https://w82.thetowerofgod.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangacatalog",
+        "series": []
+      }
+    },
+    {
+      "id": "ky-6032516943051342273",
+      "name": "TritiniaScans",
+      "lang": "en",
+      "baseUrl": "https://tritinia.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-58992897252080929",
+      "name": "KokoMangas",
+      "lang": "en",
+      "baseUrl": "https://kokomangas.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3062846066388633553",
+      "name": "WebtoonScan",
+      "lang": "en",
+      "baseUrl": "https://webtoonscan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-6750082404202711318",
+      "name": "WebtoonXYZ",
+      "lang": "en",
+      "baseUrl": "https://www.webtoon.xyz",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "read"
+      }
+    },
+    {
+      "id": "ky-561830040001881975",
+      "name": "Writer Scans",
+      "lang": "en",
+      "baseUrl": "https://writerscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "keyoapp"
+      }
+    },
+    {
+      "id": "ky-6540843430852844328",
+      "name": "WuxiaWorld",
+      "lang": "en",
+      "baseUrl": "https://wuxiaworld.site",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "novel"
+      }
+    },
+    {
+      "id": "ky-4871612284225100668",
+      "name": "YakshaComics",
+      "lang": "en",
+      "baseUrl": "https://yakshacomics.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-4439807782838127935",
+      "name": "YaoiScan",
+      "lang": "en",
+      "baseUrl": "https://yaoiscan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-2975409305226490397",
+      "name": "YaoiScan (Unoriginal)",
+      "lang": "en",
+      "baseUrl": "https://yaoiscan.me",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "yiimanga",
+        "searchParam": "q"
+      }
+    },
+    {
+      "id": "ky-1264036757248780997",
+      "name": "Zazamanga",
+      "lang": "en",
+      "baseUrl": "https://www.zazamanga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-5990114708086767078",
+      "name": "Zinmanga",
+      "lang": "en",
+      "baseUrl": "https://mangazin.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-1987105317893699901",
+      "name": "Zinmanga.net",
+      "lang": "en",
+      "baseUrl": "https://www.zinmanga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax",
+        "supportsPostId": false,
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-7374498796507972405",
+      "name": "AnzManga",
+      "lang": "es",
+      "baseUrl": "https://www.anzmanga25.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mmrcms"
+      }
+    },
+    {
+      "id": "ky-404674447362480247",
+      "name": "BarManga",
+      "lang": "es",
+      "baseUrl": "https://archiviumbar.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-6757330205319558057",
+      "name": "Bega Translation",
+      "lang": "es",
+      "baseUrl": "https://begatranslation.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "series"
+      }
+    },
+    {
+      "id": "ky-2598725055968738551",
+      "name": "Bloom Scans",
+      "lang": "es",
+      "baseUrl": "https://bloomscans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-1598762687295904337",
+      "name": "BokugenTranslation",
+      "lang": "es",
+      "baseUrl": "https://bokugents.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-7771256386177960897",
+      "name": "Celestial Moon",
+      "lang": "es",
+      "baseUrl": "https://celestialmoonscan.es",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1814471239661920836",
+      "name": "Cerberus Series",
+      "lang": "es",
+      "baseUrl": "https://legionscans.com/wp",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1626637101814976364",
+      "name": "Dat-Gar Scan",
+      "lang": "es",
+      "baseUrl": "https://datgarscanlation.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4647982373411241498",
+      "name": "DragonTranslation.org",
+      "lang": "es",
+      "baseUrl": "https://dragontranslation.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-8311505150576608267",
+      "name": "Hades no Fansub",
+      "lang": "es",
+      "baseUrl": "https://lectorhades.latamtoon.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "tmo"
+      }
+    },
+    {
+      "id": "ky-1968531533450563052",
+      "name": "House Of Otakus",
+      "lang": "es",
+      "baseUrl": "https://houseofotakusv2.xyz",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5594696691862732725",
+      "name": "InfraFandub",
+      "lang": "es",
+      "baseUrl": "https://infrafandub.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-8879875375160764811",
+      "name": "Inmortal Scan",
+      "lang": "es",
+      "baseUrl": "https://scan-inmortal.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "mg"
+      }
+    },
+    {
+      "id": "ky-609477585841458199",
+      "name": "Inventario Oculto",
+      "lang": "es",
+      "baseUrl": "https://inventariooculto.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-475788948976592183",
+      "name": "Kazoku Den",
+      "lang": "es",
+      "baseUrl": "https://www.kazokuden.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3857421120061111113",
+      "name": "Manga Romance",
+      "lang": "es",
+      "baseUrl": "https://mangaromance19.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-711368877221654433",
+      "name": "Manga Mukai",
+      "lang": "es",
+      "baseUrl": "https://mangamukai.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-829053423099062956",
+      "name": "Mangas No Sekai",
+      "lang": "es",
+      "baseUrl": "https://mangasnosekai.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-7214040353404261084",
+      "name": "Manga  TV",
+      "lang": "es",
+      "baseUrl": "https://mangatv.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/lista"
+      }
+    },
+    {
+      "id": "ky-5713083996691468192",
+      "name": "SamuraiScan",
+      "lang": "es",
+      "baseUrl": "https://samurai.j5z.xyz",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "leer"
+      }
+    },
+    {
+      "id": "ky-3548601371328353875",
+      "name": "Manhwa-Latino",
+      "lang": "es",
+      "baseUrl": "https://manhwa-latino.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-5937472249278743372",
+      "name": "Marmota",
+      "lang": "es",
+      "baseUrl": "https://marmota.me",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "comic"
+      }
+    },
+    {
+      "id": "ky-3505996597464989970",
+      "name": "Menudo-Fansub",
+      "lang": "es",
+      "baseUrl": "https://www.menudo-fansub.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide",
+        "urlModifier": "/slide"
+      }
+    },
+    {
+      "id": "ky-3253304651550496369",
+      "name": "MHScans",
+      "lang": "es",
+      "baseUrl": "https://mhscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "series"
+      }
+    },
+    {
+      "id": "ky-5862188113261788590",
+      "name": "Monopoly Scan",
+      "lang": "es",
+      "baseUrl": "https://monopolymanhua.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-8396340084333456288",
+      "name": "NekoScans",
+      "lang": "es",
+      "baseUrl": "https://nekoproject.org",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1348827658894665970",
+      "name": "Ragnarok Scanlation",
+      "lang": "es",
+      "baseUrl": "https://ragnarokscanlation.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "series"
+      }
+    },
+    {
+      "id": "ky-1527666187989988991",
+      "name": "Rakuen Translations",
+      "lang": "es",
+      "baseUrl": "https://rakuentranslations.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1245067583654716116",
+      "name": "RichtoScan",
+      "lang": "es",
+      "baseUrl": "https://r1.richtoon.top",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-8713024885922119175",
+      "name": "SkyMangas",
+      "lang": "es",
+      "baseUrl": "https://skymangas.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5157867187592331768",
+      "name": "Taurus Fansub",
+      "lang": "es",
+      "baseUrl": "https://lectortaurus.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-3953107753690791431",
+      "name": "Uchuujin Projects",
+      "lang": "es",
+      "baseUrl": "https://uchuujinmangas.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6130972683394103021",
+      "name": "UnderTranslations",
+      "lang": "es",
+      "baseUrl": "https://undertranslations.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3410370616110029377",
+      "name": "Yuri-Online",
+      "lang": "es",
+      "baseUrl": "https://yuri-online.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-3121632933690925888",
+      "name": "Harmony-Scan",
+      "lang": "fr",
+      "baseUrl": "https://harmony-scan.fr",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-2095949455655924623",
+      "name": "Blue Solo",
+      "lang": "fr",
+      "baseUrl": "https://bluesolo.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-7699632518084274667",
+      "name": "FMTEAM",
+      "lang": "fr",
+      "baseUrl": "https://fmteam.fr",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-8647761747185981431",
+      "name": "Lelmanga",
+      "lang": "fr",
+      "baseUrl": "https://www.lelmanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1528177119657303302",
+      "name": "Manga-Corporation",
+      "lang": "fr",
+      "baseUrl": "https://manga-corporation.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-3294884430139323314",
+      "name": "MangaHub.fr",
+      "lang": "fr",
+      "baseUrl": "https://mangahub.fr",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-540252682818453285",
+      "name": "Manga-Scantrad",
+      "lang": "fr",
+      "baseUrl": "https://manga-scantrad.io",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-1615599506055429686",
+      "name": "Pantheon Scan",
+      "lang": "fr",
+      "baseUrl": "https://pantheon-scan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-2455131357585282669",
+      "name": "Scan VF",
+      "lang": "fr",
+      "baseUrl": "https://www.scan-vf.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mmrcms",
+        "itemPath": ""
+      }
+    },
+    {
+      "id": "ky-6516188872647980679",
+      "name": "Sushi-Scan",
+      "lang": "fr",
+      "baseUrl": "https://sushiscan.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/catalogue"
+      }
+    },
+    {
+      "id": "ky-3196884165456788667",
+      "name": "Sushiscan.fr",
+      "lang": "fr",
+      "baseUrl": "https://sushiscan.fr",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/catalogue"
+      }
+    },
+    {
+      "id": "ky-1316015886884953118",
+      "name": "Luvyaa",
+      "lang": "id",
+      "baseUrl": "https://v5.luvyaa.co",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6495978594979776478",
+      "name": "Aarlas",
+      "lang": "id",
+      "baseUrl": "https://www.arlas.online",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-1645729642561182833",
+      "name": "ReYume",
+      "lang": "id",
+      "baseUrl": "https://www.re-yume.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-831567442922111170",
+      "name": "Izanami Scans",
+      "lang": "id",
+      "baseUrl": "https://izanamiscans.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5213948951740602020",
+      "name": "KlikManga",
+      "lang": "id",
+      "baseUrl": "https://klikmanga.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "daftar-komik"
+      }
+    },
+    {
+      "id": "ky-7875815514004535629",
+      "name": "APKOMIK",
+      "lang": "id",
+      "baseUrl": "https://01.apkomik.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6148605743576635261",
+      "name": "Komik Station",
+      "lang": "id",
+      "baseUrl": "https://komikstation.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3545985978448263801",
+      "name": "Kuro Manga",
+      "lang": "id",
+      "baseUrl": "https://kuromanga.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1601772753251290758",
+      "name": "LepoyTL",
+      "lang": "id",
+      "baseUrl": "https://www.lepoytl.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4396938423130345004",
+      "name": "Manga Can",
+      "lang": "id",
+      "baseUrl": "https://mangacanblog.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-862941840467210819",
+      "name": "Manhwa Indo",
+      "lang": "id",
+      "baseUrl": "https://www.manhwaindo.my",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/series"
+      }
+    },
+    {
+      "id": "ky-3111049819536223391",
+      "name": "Manhwa List",
+      "lang": "id",
+      "baseUrl": "https://m1.manhwalist.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1031213229391436059",
+      "name": "IsekaiKomik",
+      "lang": "id",
+      "baseUrl": "https://ch1.isekaikomik.site",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-4607768416266139943",
+      "name": "NgamenKomik",
+      "lang": "id",
+      "baseUrl": "https://ngamenkomik05.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-5360960267485387879",
+      "name": "Ngomik (unoriginal)",
+      "lang": "id",
+      "baseUrl": "https://02.ngomik.cc",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-2636071300407720294",
+      "name": "Noromax",
+      "lang": "id",
+      "baseUrl": "https://noromax02.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8361715798247396418",
+      "name": "OkyyKomik",
+      "lang": "id",
+      "baseUrl": "https://www.okyykomik.my.id",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-2170345400165397182",
+      "name": "Ota Scans",
+      "lang": "id",
+      "baseUrl": "https://yurilab.top",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated",
+        "mangaSubString": "series"
+      }
+    },
+    {
+      "id": "ky-9147884000487951300",
+      "name": "Rosyscans",
+      "lang": "id",
+      "baseUrl": "https://rosyscans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-7106013231844823613",
+      "name": "ShiyuraSub",
+      "lang": "id",
+      "baseUrl": "https://shiyurasub.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4762501899936439936",
+      "name": "Siikomik",
+      "lang": "id",
+      "baseUrl": "https://siikomik.id",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "komik",
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-440952493414630310",
+      "name": "Ulas Comic",
+      "lang": "id",
+      "baseUrl": "https://www.ulascomic01.xyz",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga",
+        "chapterCategory": "Manga Chapter"
+      }
+    },
+    {
+      "id": "ky-8234656044798917709",
+      "name": "AnimeShinigami",
+      "lang": "it",
+      "baseUrl": "https://www.animeshinigami.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4975929166626394514",
+      "name": "DDT Team",
+      "lang": "it",
+      "baseUrl": "https://ddt.hastateam.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-2773063800266255222",
+      "name": "GTO The Great Site",
+      "lang": "it",
+      "baseUrl": "https://reader.gtothegreatsite.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-3278618591126542009",
+      "name": "Hasta Team",
+      "lang": "it",
+      "baseUrl": "https://reader.hastateam.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-1779918793601923139",
+      "name": "Juin Jutsu Team Reader",
+      "lang": "it",
+      "baseUrl": "https://www.juinjutsureader.ovh",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide"
+      }
+    },
+    {
+      "id": "ky-148102640598931038",
+      "name": "LupiTeam",
+      "lang": "it",
+      "baseUrl": "https://lupiteam.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-7816508865953731299",
+      "name": "NIFTeam",
+      "lang": "it",
+      "baseUrl": "https://read-nifteam.info",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "foolslide",
+        "urlModifier": "/slide"
+      }
+    },
+    {
+      "id": "ky-6272882172599295519",
+      "name": "Phoenix Scans",
+      "lang": "it",
+      "baseUrl": "https://www.phoenixscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-7733551911826034167",
+      "name": "Shinobi Scans",
+      "lang": "it",
+      "baseUrl": "https://shinobiscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-2102507871480604746",
+      "name": "TuttoAnimeManga",
+      "lang": "it",
+      "baseUrl": "https://tuttoanimemanga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "pizzareader"
+      }
+    },
+    {
+      "id": "ky-6566957355096372149",
+      "name": "Walpurgi Scan",
+      "lang": "it",
+      "baseUrl": "https://www.walpurgiscan.it",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-4046163527731172053",
+      "name": "Kmansin09",
+      "lang": "ja",
+      "baseUrl": "https://kmansin09.top",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-2738031143723682744",
+      "name": "GoodToon",
+      "lang": "ko",
+      "baseUrl": "https://www.goodtoon007.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax",
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-5257426184455231951",
+      "name": "Amuy",
+      "lang": "pt-BR",
+      "baseUrl": "https://apenasmaisumyaoi.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-6897166867127039489",
+      "name": "Apenas Uma Fã",
+      "lang": "pt-BR",
+      "baseUrl": "https://apenasuma-fa.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-1641160681602874924",
+      "name": "Arthur Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://arthurscan.xyz",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "supportsPostId": false
+      }
+    },
+    {
+      "id": "ky-2962682340286299668",
+      "name": "Boruto Explorer",
+      "lang": "pt-BR",
+      "baseUrl": "https://leitor.borutoexplorer.com.br",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-340055543197648554",
+      "name": "Café com Yaoi",
+      "lang": "pt-BR",
+      "baseUrl": "https://cafecomyaoi.com.br",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-2421010180391442293",
+      "name": "FlowerManga.net",
+      "lang": "pt-BR",
+      "baseUrl": "https://flowermangas.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5553519415877811746",
+      "name": "GALAX Scans",
+      "lang": "pt-BR",
+      "baseUrl": "https://galaxscanlator.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "zeistmanga",
+        "chapterCategory": "Chapter"
+      }
+    },
+    {
+      "id": "ky-2374282752350973310",
+      "name": "Hanmokku Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://hanmokkuscan.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "zeistmanga",
+        "mangaCategory": "Todos os Projetos",
+        "chapterCategory": "Capítulo"
+      }
+    },
+    {
+      "id": "ky-8778000927023046626",
+      "name": "Hot Cabaret Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://hotcabaretscan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-7310576253330700902",
+      "name": "Hunters Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://readhunters.xyz",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated",
+        "mangaSubString": "read"
+      }
+    },
+    {
+      "id": "ky-5221484950287110636",
+      "name": "Kami Sama Explorer",
+      "lang": "pt-BR",
+      "baseUrl": "https://leitor.kamisama.com.br",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-11864058740306611",
+      "name": "Ler 999",
+      "lang": "pt-BR",
+      "baseUrl": "https://ler999.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-4886334142812146511",
+      "name": "Little Tyrant",
+      "lang": "pt-BR",
+      "baseUrl": "https://tiraninha.world",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-1281902081932329042",
+      "name": "Manga Livre.to",
+      "lang": "pt-BR",
+      "baseUrl": "https://mangalivre.to",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-8959585632192744096",
+      "name": "MiniTwo Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://minitwoscan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "AdminAjax"
+      }
+    },
+    {
+      "id": "ky-7427054289018024291",
+      "name": "Monte Tai",
+      "lang": "pt-BR",
+      "baseUrl": "https://montetaiscanlator.xyz",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "pageSize": 16
+      }
+    },
+    {
+      "id": "ky-1410750574939174515",
+      "name": "Nebulosa Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://nebulosascan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4392067503694697213",
+      "name": "Ninja Scan",
+      "lang": "pt-BR",
+      "baseUrl": "https://ninjacomics.xyz",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5501311187877950699",
+      "name": "Nocturne Summer",
+      "lang": "pt-BR",
+      "baseUrl": "https://nocfsb.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-8456404960509331854",
+      "name": "Pink Rosa",
+      "lang": "pt-BR",
+      "baseUrl": "https://scanpinkrosa.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga"
+      }
+    },
+    {
+      "id": "ky-3650511144741653873",
+      "name": "Traduções do Lipe",
+      "lang": "pt-BR",
+      "baseUrl": "https://traducoesdolipe.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga",
+        "mangaCategory": "Projeto",
+        "chapterCategory": "Capítulo"
+      }
+    },
+    {
+      "id": "ky-2091088265283814173",
+      "name": "Tsundoku Traduções",
+      "lang": "pt-BR",
+      "baseUrl": "https://tsundoku.com.br",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1639406669358106687",
+      "name": "Yaoi Fan Club",
+      "lang": "pt-BR",
+      "baseUrl": "https://yaoifanclub.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "mangaSubString": "obra"
+      }
+    },
+    {
+      "id": "ky-4476506734614164770",
+      "name": "Yuri on Air",
+      "lang": "pt-BR",
+      "baseUrl": "https://yurionair.top",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4393941999923514698",
+      "name": "Doodmanga",
+      "lang": "th",
+      "baseUrl": "https://www.doodmanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-7656859857051979814",
+      "name": "Fin Manga",
+      "lang": "th",
+      "baseUrl": "https://www.fin-manga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3953857548169222543",
+      "name": "Flash-Manga",
+      "lang": "th",
+      "baseUrl": "https://www.flash-manga.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-748167751985747523",
+      "name": "Go Manga",
+      "lang": "th",
+      "baseUrl": "https://www.go-manga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8311212024513454469",
+      "name": "Inu Manga",
+      "lang": "th",
+      "baseUrl": "https://www.inu-manga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6102454165244031412",
+      "name": "Makimaaaaa",
+      "lang": "th",
+      "baseUrl": "https://makimaaaaa.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-216201039129437954",
+      "name": "MangaIsekaiThai",
+      "lang": "th",
+      "baseUrl": "https://www.mangaisekaithai.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-358347131669055728",
+      "name": "MangaKimi",
+      "lang": "th",
+      "baseUrl": "https://www.mangakimi.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5607835948857138011",
+      "name": "Manga-Lc",
+      "lang": "th",
+      "baseUrl": "https://manga-lc.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-5623426415743614214",
+      "name": "Manga-Neko",
+      "lang": "th",
+      "baseUrl": "https://manga-neko.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-4667424178290106010",
+      "name": "Mangastep",
+      "lang": "th",
+      "baseUrl": "https://mangastep.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1111043926688521377",
+      "name": "ManhuaBug",
+      "lang": "th",
+      "baseUrl": "https://www.manhuabug.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-7916744898099174736",
+      "name": "ManhuaThai",
+      "lang": "th",
+      "baseUrl": "https://www.manhuathai.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-4798104006981431448",
+      "name": "ManhwaBreakup",
+      "lang": "th",
+      "baseUrl": "https://www.manhwabreakup.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-3511888750873871322",
+      "name": "1668Manga",
+      "lang": "th",
+      "baseUrl": "https://1668manga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-9050053825457509475",
+      "name": "ReaperTrans",
+      "lang": "th",
+      "baseUrl": "https://reapertrans.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-834994810873638550",
+      "name": "SingManga",
+      "lang": "th",
+      "baseUrl": "https://www.sing-manga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3894617311216312574",
+      "name": "Slow Manga",
+      "lang": "th",
+      "baseUrl": "https://www.slow-manga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8174267898467838103",
+      "name": "สดใสเมะ",
+      "lang": "th",
+      "baseUrl": "https://www.xn--l3c0azab5a2gta.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3338047643419578004",
+      "name": "Speed Manga",
+      "lang": "th",
+      "baseUrl": "https://speed-manga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-422195356897516502",
+      "name": "Tanuki-Manga",
+      "lang": "th",
+      "baseUrl": "https://www.tanuki-manga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6145049378633382077",
+      "name": "ThaiManga",
+      "lang": "th",
+      "baseUrl": "https://www.thaimanga.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5640783863041818405",
+      "name": "ToomTam-Manga",
+      "lang": "th",
+      "baseUrl": "https://toomtam-manga.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5164979204020878495",
+      "name": "Amanga Planet",
+      "lang": "tr",
+      "baseUrl": "https://www.amangaplanet.com.tr",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8011699941614610362",
+      "name": "Anikiga",
+      "lang": "tr",
+      "baseUrl": "https://anikiga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4787423248001527550",
+      "name": "Arcura Fansub",
+      "lang": "tr",
+      "baseUrl": "https://arcurafansub.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/seri"
+      }
+    },
+    {
+      "id": "ky-4357416108470845594",
+      "name": "DiamondFansub",
+      "lang": "tr",
+      "baseUrl": "https://diamondfansub.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "seri"
+      }
+    },
+    {
+      "id": "ky-3266930735690843593",
+      "name": "gafeland",
+      "lang": "tr",
+      "baseUrl": "https://gafeland.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-7364322791901505063",
+      "name": "Gaiatoon",
+      "lang": "tr",
+      "baseUrl": "https://gaiatoon.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8123244641427878412",
+      "name": "GhosToon",
+      "lang": "tr",
+      "baseUrl": "https://ghostoon.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-546920749196078093",
+      "name": "Hayalistic",
+      "lang": "tr",
+      "baseUrl": "https://hayalistic.online",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true
+      }
+    },
+    {
+      "id": "ky-1475942648540931708",
+      "name": "Koreli Scans",
+      "lang": "tr",
+      "baseUrl": "https://www.nabicix.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-6479744508771928030",
+      "name": "Manga Kusu",
+      "lang": "tr",
+      "baseUrl": "https://mangakusu.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-1820900722595855271",
+      "name": "MangaTilkisi",
+      "lang": "tr",
+      "baseUrl": "https://www.tilkiscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-2576579305327069452",
+      "name": "MangaWOW",
+      "lang": "tr",
+      "baseUrl": "https://mangawow.org",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-5672794736121634742",
+      "name": "MilaSub",
+      "lang": "tr",
+      "baseUrl": "https://millascan.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-4325951682189741537",
+      "name": "Nemesisscans",
+      "lang": "tr",
+      "baseUrl": "https://nemesisscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-2783611133798677654",
+      "name": "Nirvana Manga",
+      "lang": "tr",
+      "baseUrl": "https://nirvanamanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3875676731760385630",
+      "name": "Nivera Fansub",
+      "lang": "tr",
+      "baseUrl": "https://niverafansub.dev",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-6167788720399583825",
+      "name": "Pati Manga",
+      "lang": "tr",
+      "baseUrl": "https://www.patimanga.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5020277403848576351",
+      "name": "Raindrop Fansub",
+      "lang": "tr",
+      "baseUrl": "https://www.raindropteamfan.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-5786550835901373927",
+      "name": "Rüya Manga",
+      "lang": "tr",
+      "baseUrl": "https://www.ruyamanga2.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-1993924607457500259",
+      "name": "Serein Scan",
+      "lang": "tr",
+      "baseUrl": "https://sereinscan.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3852979672050614736",
+      "name": "Shadow Çeviri",
+      "lang": "tr",
+      "baseUrl": "https://shadowceviri.blogspot.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "zeistmanga",
+        "chapterCategory": "Chapter"
+      }
+    },
+    {
+      "id": "ky-876756264275379458",
+      "name": "Shijie Scans",
+      "lang": "tr",
+      "baseUrl": "https://shijiescans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia",
+        "mangaUrlDirectory": "/seri"
+      }
+    },
+    {
+      "id": "ky-1346985078461508977",
+      "name": "SummerToon",
+      "lang": "tr",
+      "baseUrl": "https://summertoons.net",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-8054539304013575208",
+      "name": "Tarot Scans",
+      "lang": "tr",
+      "baseUrl": "https://www.tarotscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-5222101826721428426",
+      "name": "TonizuToon",
+      "lang": "tr",
+      "baseUrl": "https://tonizu.top",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-1479830960881750685",
+      "name": "Tortuga Ceviri",
+      "lang": "tr",
+      "baseUrl": "https://tortugaceviri.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-1213201447439140959",
+      "name": "Türkçe Manga Oku",
+      "lang": "tr",
+      "baseUrl": "https://trmangaoku.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax"
+      }
+    },
+    {
+      "id": "ky-8902732421830627437",
+      "name": "Webtoon Hatti",
+      "lang": "tr",
+      "baseUrl": "https://webtoonhatti.club",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": true,
+        "mangaSubString": "webtoon"
+      }
+    },
+    {
+      "id": "ky-1669762383546832433",
+      "name": "Zenith Scans",
+      "lang": "tr",
+      "baseUrl": "https://zenithscans.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "mangathemesia"
+      }
+    },
+    {
+      "id": "ky-3484418618819034374",
+      "name": "HongTraTeam",
+      "lang": "vi",
+      "baseUrl": "https://hongtrateam.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "truyen",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-8445264442348647171",
+      "name": "QuaDaoCute",
+      "lang": "vi",
+      "baseUrl": "https://qadcuteo.cc",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "mangaSubString": "manga",
+        "filterNonMangaItems": false
+      }
+    },
+    {
+      "id": "ky-7438489045468990067",
+      "name": "Rùa Hấp Chanh Dây",
+      "lang": "vi",
+      "baseUrl": "https://ruahapchanhday2.com",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false
+      }
+    },
+    {
+      "id": "ky-7837268511554362907",
+      "name": "TruyenTini",
+      "lang": "vi",
+      "baseUrl": "https://truyentini.net",
+      "tier": "theme",
+      "contentWarning": "MIXED",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjax",
+        "mangaSubString": "truyen"
+      }
+    },
+    {
+      "id": "ky-401563321854321005",
+      "name": "TruyenTuoiTho",
+      "lang": "vi",
+      "baseUrl": "https://truyentuoitho.com",
+      "tier": "theme",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "madara",
+        "noAjax": false,
+        "chapterMode": "MangaAjaxPaginated",
+        "filterNonMangaItems": false
+      }
+    }
+  ]
+}

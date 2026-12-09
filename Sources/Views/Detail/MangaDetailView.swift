@@ -50,7 +50,7 @@ public struct MangaDetailView: View {
     public init(sourceId: String, remoteUrl: String, title: String, coverUrl: String?) {
         let ref = WorkSourceRef(
             sourceId: sourceId,
-            sourceName: SourceManager.shared.sourceName(id: sourceId),
+            sourceName: SourceRouter.shared.sourceName(id: sourceId),
             remoteUrl: remoteUrl,
             title: title,
             coverUrl: coverUrl,
@@ -131,6 +131,9 @@ public struct MangaDetailView: View {
         .toolbar { toolbar }
         .hidesTabBar()
         .refreshable {
+            for ref in model.blockedRefs {
+                SourceRouter.shared.resetHealth(for: ref.sourceId)
+            }
             await model.reload()
             model.syncLibrary(localManga, context: modelContext)
         }
@@ -150,6 +153,9 @@ public struct MangaDetailView: View {
         }
         .sheet(item: $webTarget) { target in
             SourceWebView(title: target.title, url: target.url) {
+                for ref in model.blockedRefs {
+                    SourceRouter.shared.resetHealth(for: ref.sourceId)
+                }
                 Task { await model.reload() }
             }
         }
@@ -423,7 +429,7 @@ public struct MangaDetailView: View {
     }
 
     private var webURL: URL? {
-        guard let ref = model.work.refs.first, let source = SourceManager.shared.getSource(id: ref.sourceId) else { return nil }
+        guard let ref = model.work.refs.first, let source = SourceRouter.shared.getSource(id: ref.sourceId) else { return nil }
         if ref.remoteUrl.hasPrefix("http") { return URL(string: ref.remoteUrl) }
         return URL(string: source.baseUrl + (ref.remoteUrl.hasPrefix("/") ? "" : "/") + ref.remoteUrl)
     }
@@ -986,7 +992,7 @@ public struct MangaDetailView: View {
         var parts: [String] = []
         if let pageInProgress { parts.append("Página \(pageInProgress)") }
         if let scan = ch.scanlator, !scan.isEmpty { parts.append(scan) }
-        if model.work.refs.count > 1 { parts.append(SourceManager.shared.sourceName(id: ch.sourceId)) }
+        if model.work.refs.count > 1 { parts.append(SourceRouter.shared.sourceName(id: ch.sourceId)) }
         if let date = ch.uploadDate { parts.append(date.formatted(date: .abbreviated, time: .omitted)) }
         return parts.joined(separator: " • ")
     }
@@ -1021,7 +1027,7 @@ public struct MangaDetailView: View {
     @ViewBuilder
     private var blockedBanner: some View {
         ForEach(model.blockedRefs, id: \.id) { ref in
-            if let source = SourceManager.shared.getSource(id: ref.sourceId), let url = URL(string: source.baseUrl) {
+            if let source = SourceRouter.shared.getSource(id: ref.sourceId), let url = URL(string: source.baseUrl) {
                 Button {
                     OperationalDiagnostics.shared.activate("work_open_blocked_web")
                     webTarget = WebTarget(title: source.name, url: url)

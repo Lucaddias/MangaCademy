@@ -89,7 +89,7 @@ enum LibraryRecentUpdates {
     }
 
     private static func discover(sourceID: String, since: Date?) async -> Discovery {
-        guard let source = SourceManager.shared.getSource(id: sourceID) else {
+        guard let source = SourceRouter.shared.getSource(id: sourceID) else {
             return Discovery(sourceID: sourceID, sourceName: sourceID, failure: "Fonte indisponível")
         }
         var result = Discovery(sourceID: sourceID, sourceName: source.name)

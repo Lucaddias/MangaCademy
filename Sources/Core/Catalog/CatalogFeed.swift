@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Catálogo infinito: consulta todas as fontes Keiyoushi do filtro de idioma em rodízio,
+/// Catálogo infinito: consulta todas as fontes do catálogo próprio do filtro de idioma em rodízio,
 /// página por página, unificando as obras repetidas à medida que os resultados chegam.
 /// Só termina quando todas as fontes não têm mais páginas.
 ///
@@ -81,7 +81,6 @@ public final class CatalogFeed {
     private var publishTask: Task<Void, Never>?
     private let injectedSources: [MangaSource]?
     private var targetCount = 0
-    private var includeNsfw = false
 
     // MARK: Recentes
 
@@ -123,8 +122,8 @@ public final class CatalogFeed {
     /// Permite exercitar o agendamento com fontes controladas em testes.
     init(testSources: [MangaSource]) { injectedSources = testSources }
 
-    /// Reinicia o feed (troca de filtro, modo, busca, fonte ou das fontes +18).
-    public func reset(filter: LanguageFilter, mode: Mode, includeNsfw: Bool, sourceId: String? = nil) {
+    /// Reinicia o feed (troca de filtro, modo, busca ou fonte).
+    public func reset(filter: LanguageFilter, mode: Mode, sourceId: String? = nil) {
         pageTasks.values.forEach { $0.cancel() }
         pageTasks.removeAll()
         enrichmentTasks.values.forEach { $0.cancel() }
@@ -135,7 +134,6 @@ public final class CatalogFeed {
         self.filter = filter
         self.sourceId = sourceId
         self.mode = mode
-        self.includeNsfw = includeNsfw
         merger = WorkMerger(canMergeIdentities: canMergeIdentities)
         works = []
         isExhausted = false
@@ -161,7 +159,7 @@ public final class CatalogFeed {
         loadedCount = 0
         matchingCount = 0
 
-        var sources = injectedSources ?? SourceHealth.prioritized(SourceManager.shared.catalogSources(for: filter, includeNsfw: includeNsfw))
+        var sources = injectedSources ?? SourceRouter.shared.catalogSources(for: filter)
         if let sourceId { sources = sources.filter { $0.id == sourceId } }
         sourcesById = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         queue = sources.map(Cursor.init)
@@ -195,7 +193,7 @@ public final class CatalogFeed {
     }
 
     public func retry() {
-        reset(filter: filter, mode: mode, includeNsfw: includeNsfw, sourceId: sourceId)
+        reset(filter: filter, mode: mode, sourceId: sourceId)
     }
 
     // MARK: - Motor
@@ -331,7 +329,6 @@ public final class CatalogFeed {
                         ingest(item, source: cursor.source)
                     }
                 }
-                SourceHealth.recordSuccess(cursor.source.id)
             }
             // Página sem itens novos = a fonte repetiu a última página: acabou
             keepGoing = pageResult.hasNextPage && !fresh.isEmpty
@@ -342,7 +339,6 @@ public final class CatalogFeed {
             }
         case .failure:
             cursor.failures += 1
-            SourceHealth.recordFailure(cursor.source.id)
             // Uma nova tentativa para falhas no meio da paginação; na primeira página desiste logo
             keepGoing = page > 1 && cursor.failures < 2
             if !keepGoing { failedSources += 1 }
@@ -374,7 +370,6 @@ public final class CatalogFeed {
 
     private func ingest(_ item: SourceMangaItem, source: MangaSource) {
         guard !merger.contains(refId: item.id) else { return }
-        let adultSource = SourceManager.shared.isNsfw(source.id)
         // Já verificada antes (cache de 14 dias)
         if let cached = MetadataCache.shared.entry(for: item.id) {
             var enriched = item
@@ -384,7 +379,7 @@ public final class CatalogFeed {
             enriched.hasFullMetadata = true
             if enriched.coverUrl == nil { enriched.coverUrl = cached.coverUrl }
             let hash = cached.coverUrl == enriched.coverUrl ? cached.hash : nil
-            merger.add(enriched, sourceName: source.name, coverHash: hash, adultSource: adultSource)
+            merger.add(enriched, sourceName: source.name, coverHash: hash, adultSource: false)
             return
         }
         let key = TitleKey.normalize(item.title)
@@ -487,7 +482,7 @@ public final class CatalogFeed {
                 coverHash: result.coverHash
             )
         }
-        merger.add(item, sourceName: entry.source.name, coverHash: result.coverHash, adultSource: SourceManager.shared.isNsfw(entry.source.id))
+        merger.add(item, sourceName: entry.source.name, coverHash: result.coverHash, adultSource: false)
 
         // Libera quem esperava pelo mesmo título: agora entra direto na obra verificada
         if !entry.key.isEmpty {
@@ -520,12 +515,7 @@ public final class CatalogFeed {
     }
 
     private func publish() {
-        var list = merger.works
-        // O ajuste pode mudar com o feed aberto: sem "Mostrar fontes +18", nada que só exista nelas aparece
-        if !Preferences.showNsfwSources {
-            list = list.filter { !$0.onlyAdultSources }
-        }
-        // Conteúdo +18 fica sempre bloqueado
+        var list = merger.works.filter { !$0.onlyAdultSources }
         if merger.adultCount > 0 { list = list.filter { !$0.isAdult } }
         blockedCount = merger.adultCount
         loadedCount = list.count
@@ -592,40 +582,5 @@ func withTimeout<T>(_ seconds: Double, _ operation: @escaping () async throws ->
         let first = await group.next() ?? nil
         group.cancelAll()
         return first
-    }
-}
-
-/// Memória simples de quais fontes estão falhando (fora do ar, Cloudflare...), para consultá-las por último.
-public enum SourceHealth {
-    private static let key = "source_health_failures"
-    private static let window: TimeInterval = 12 * 3600
-
-    private static var failures: [String: Double] {
-        get { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-
-    public static func recordFailure(_ sourceId: String) {
-        var f = failures
-        f[sourceId] = Date().timeIntervalSince1970
-        failures = f
-    }
-
-    public static func recordSuccess(_ sourceId: String) {
-        var f = failures
-        guard f[sourceId] != nil else { return }
-        f[sourceId] = nil
-        failures = f
-    }
-
-    /// Mantém a ordem original, mas move para o fim as fontes que falharam nas últimas horas.
-    public static func prioritized(_ sources: [MangaSource]) -> [MangaSource] {
-        let now = Date().timeIntervalSince1970
-        let f = failures
-        let isFailing: (MangaSource) -> Bool = { source in
-            guard let at = f[source.id] else { return false }
-            return now - at < window
-        }
-        return sources.filter { !isFailing($0) } + sources.filter(isFailing)
     }
 }

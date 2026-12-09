@@ -29,7 +29,7 @@ import tempfile
 import threading
 import urllib.parse
 
-CATALOG = os.path.join(os.path.dirname(__file__), "..", "Resources", "keiyoushi_catalog.json")
+CATALOG = os.path.join(os.path.dirname(__file__), "..", "Resources", "sources_catalog.json")
 # O mesmo User-Agent do HTTPClient do app
 USER_AGENT = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
@@ -41,7 +41,7 @@ def cls(name):
     return re.compile(r'class="[^"]*(?<![\w-])' + re.escape(name) + r'(?![\w-])')
 
 
-# Idiomas do Keiyoushi → códigos de cada site (os mesmos mapas dos motores Swift)
+# Idiomas do catálogo → códigos de cada site (os mesmos mapas dos motores Swift)
 GLOBALCOMIX_LANGS = {"sq": "al", "pt-BR": "br", "zh-hans": "cn", "cs": "cz", "da": "dk", "fil": "fo",
                      "he": "iw", "ja": "jp", "ko": "kr", "ms": "my", "sv": "se", "uk": "ua"}
 NAMICOMI_LANGS = {"pt-BR": "pt-br", "pt": "pt-pt", "es": "es-es"}
@@ -116,8 +116,18 @@ def probe_for(engine, source):
         return Probe("https://api.mghcdn.com/graphql", method="POST", body=json.dumps({"query": gql}).encode(),
                      headers={"Content-Type": "application/json", "Origin": base, "Referer": base + "/"},
                      json_items=lambda j: (j.get("data") or {}).get("search", {}).get("rows") if "data" in j else None)
+    if kind == "weebcentral":
+        return Probe(f"{base}/search/data?limit=5&offset=0&sort=Popularity&order=Descending&official=Any&anime=Any&adult=False&display_mode=Full%20Display",
+                     headers={"Referer": base + "/"},
+                     html=re.compile(r"/series/"))
     if kind == "mangadex":
-        return Probe(f"https://api.mangadex.org/manga?limit=1&availableTranslatedLanguage[]={q(MANGADEX_LANGS.get(lang, lang.lower()))}",
+        safe_ratings = "&contentRating[]=safe&contentRating[]=suggestive"
+        if lang == "all":
+            return Probe(f"https://api.mangadex.org/manga?limit=1{safe_ratings}",
+                         headers={"User-Agent": "MangaCademy-iOS/1.0"},
+                         json_items=lambda j: j.get("data"))
+        return Probe(f"https://api.mangadex.org/manga?limit=1&availableTranslatedLanguage[]={q(MANGADEX_LANGS.get(lang, lang.lower()))}{safe_ratings}",
+                     headers={"User-Agent": "MangaCademy-iOS/1.0"},
                      json_items=lambda j: j.get("data"))
     if kind == "comick":
         return Probe(f"{base}/api/comics/top?day=7&type=follow", headers={"Referer": base + "/"},
@@ -131,7 +141,7 @@ def probe_for(engine, source):
                      headers={"Cookie": "ageGatePass=true; needGDPR=false"})
     if kind == "namicomi":
         code = NAMICOMI_LANGS.get(lang, lang.lower())
-        return Probe(f"https://api.namicomi.com/title/search?limit=1&order[views]=desc&availableTranslatedLanguages[]={q(code)}",
+        return Probe(f"https://api.namicomi.com/title/search?limit=1&order[views]=desc&availableTranslatedLanguages[]={q(code)}&contentRatings[]=safe&contentRatings[]=restricted",
                      json_items=lambda j: j.get("data"))
     if kind == "globalcomix":
         code = GLOBALCOMIX_LANGS.get(lang, lang)
@@ -140,11 +150,11 @@ def probe_for(engine, source):
                      json_items=lambda j: (j.get("payload") or {}).get("results"))
     if kind == "mangaball":
         codes = MANGABALL_LANGS.get(lang, lang.lower())
-        return Probe(f"{base}/api/v1/title/search-advanced?page=1&limit=24&tag_mode=AND&adult_mode=all"
+        return Probe(f"{base}/api/v1/title/search-advanced?page=1&limit=24&tag_mode=AND&adult_mode=no_18"
                      f"&lang={q(codes)}&sort_by=views&sort_order=desc", json_items=lambda j: j.get("data"))
     if kind == "comicfury":
         code = "pt" if lang == "pt-BR" else ("notext" if source["name"].endswith("(No Text)") else lang)
-        return Probe(f"{base}/search.php?query=&page=1&language={q(code)}&sort=1", html=cls("webcomic-result"))
+        return Probe(f"{base}/search.php?query=&page=1&language={q(code)}&sort=1&fn=0&fs=0", html=cls("webcomic-result"))
     return None
 
 
@@ -223,11 +233,12 @@ def main():
     args = ap.parse_args()
 
     with open(args.catalog, encoding="utf-8") as f:
-        extensions = json.load(f)["extensions"]
-    jobs = [(ext, engine, source)
-            for ext in extensions if (engine := ext.get("engine"))
-            for source in ext["sources"]
-            if (not args.engine or engine["type"] == args.engine) and (not args.lang or source["lang"] == args.lang)]
+        catalog_sources = json.load(f)["sources"]
+    jobs = [(source, source["engine"], source)
+            for source in catalog_sources
+            if source.get("engine")
+            and (not args.engine or source["engine"]["type"] == args.engine)
+            and (not args.lang or source["lang"] == args.lang)]
     print(f"Testando {len(jobs)} fontes...", file=sys.stderr)
 
     results = []

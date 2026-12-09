@@ -22,23 +22,23 @@ final class BrowseViewModel {
         return true
     }
 
-    func selectedSource(id: String, includeNsfw: Bool) -> MangaSource? {
-        id.isEmpty ? nil : available(id, includeNsfw: includeNsfw)
+    func selectedSource(id: String) -> MangaSource? {
+        id.isEmpty ? nil : available(id)
     }
 
-    private func available(_ id: String, includeNsfw: Bool) -> MangaSource? {
-        guard let source = SourceManager.shared.getSource(id: id),
-              sourceSettings.isEnabled(source),
-              includeNsfw || !SourceManager.shared.isNsfw(id) else { return nil }
+    private func available(_ id: String) -> MangaSource? {
+        guard let source = SourceRouter.shared.getSource(id: id),
+              sourceSettings.isEnabled(source) else { return nil }
         return source
     }
 
-    func quickSources(selected: MangaSource?, featuredID: String, includeNsfw: Bool) -> [MangaSource] {
+    func quickSources(selected: MangaSource?, featuredIDs: [String]) -> [MangaSource] {
+        let featuredSet = Set(featuredIDs)
+        var sources = featuredIDs.compactMap { available($0) }
         let pinned = sourceSettings.pinnedSources
-            .filter { $0 != featuredID }
-            .compactMap { available($0, includeNsfw: includeNsfw) }
+            .filter { !featuredSet.contains($0) }
+            .compactMap { available($0) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        var sources = available(featuredID, includeNsfw: includeNsfw).map { [$0] } ?? []
         sources.append(contentsOf: pinned)
         if let selected, !sources.contains(where: { $0.id == selected.id }) {
             sources.append(selected)
@@ -46,7 +46,7 @@ final class BrowseViewModel {
         return sources
     }
 
-    func reload(sourceId: String?, includeNsfw: Bool, context: ModelContext) {
+    func reload(sourceId: String?, context: ModelContext) {
         let safety = LocalIdentitySafety.Gate(context: context)
         feed.canMergeIdentities = { identities in safety.decide(identities) }
         feed.onLatestPage = { items in LibraryUpdater.shared.observeRecent(items, context: context) }
@@ -56,6 +56,6 @@ final class BrowseViewModel {
         } else {
             mode = sort == .popular ? .popular : .latest
         }
-        feed.reset(filter: .all, mode: mode, includeNsfw: includeNsfw, sourceId: sourceId)
+        feed.reset(filter: .all, mode: mode, sourceId: sourceId)
     }
 }

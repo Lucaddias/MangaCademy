@@ -48,7 +48,7 @@ public struct SourceMangaItem: Identifiable, Hashable, Sendable {
 }
 
 /// Uma página de resultados de catálogo/busca de uma fonte.
-public struct SourceMangaPage {
+public struct SourceMangaPage: Sendable {
     public let items: [SourceMangaItem]
     public let hasNextPage: Bool
 

@@ -2,7 +2,7 @@ import Foundation
 import CommonCrypto
 import CryptoKit
 
-/// Port do tema Madara (WordPress) do Keiyoushi — lib-multisrc/madara.
+/// Motor para o tema Madara (WordPress).
 public final class MadaraSource: ThemeSource, MangaSource {
     private var mangaSubString: String { config.mangaSubString ?? "manga" }
     private var pageSize: Int { config.pageSize ?? 25 }

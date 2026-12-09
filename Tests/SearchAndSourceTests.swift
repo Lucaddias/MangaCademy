@@ -86,7 +86,7 @@ struct SearchSchedulingTests {
         let prefix = UUID().uuidString
         let sources = (0..<20).map { SlowSearchSource(id: "\(prefix)-\($0)", probe: probe) }
         let feed = CatalogFeed(testSources: sources)
-        feed.reset(filter: .all, mode: .search("Monarca"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("Monarca"))
         var peak = 0
         for _ in 0..<600 {
             peak = max(peak, feed.verifyingCount)
@@ -104,13 +104,13 @@ struct SearchSchedulingTests {
         let prefix = UUID().uuidString
         let sources = (0..<4).map { SlowSearchSource(id: "\(prefix)-\($0)", probe: probe, itemsPerPage: 5) }
         let feed = CatalogFeed(testSources: sources)
-        feed.reset(filter: .all, mode: .search("antigo"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("antigo"))
         for _ in 0..<100 {
             if await probe.metadataStarted > 0 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         #expect(await probe.metadataStarted > 0)
-        feed.reset(filter: .all, mode: .search("novo"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("novo"))
         for _ in 0..<400 {
             if await probe.count("novo") == sources.count && !feed.isLoading && !feed.works.isEmpty { break }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -180,7 +180,7 @@ struct SearchMergeIntegrationTests {
         try context.save()
         let feed = CatalogFeed(testSources: sources)
         SearchResultsView.configureSafety(feed, context: context)
-        feed.reset(filter: .all, mode: .search("Obra"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("Obra"))
         for _ in 0..<200 {
             if feed.works.count == 2 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -210,7 +210,7 @@ struct SearchMergeIntegrationTests {
         ]
         let feed = CatalogFeed(testSources: sources)
         feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
-        feed.reset(filter: .all, mode: .search("Reader"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("Reader"))
         for _ in 0..<200 {
             if feed.works.count == 1 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -238,7 +238,7 @@ struct SearchMergeIntegrationTests {
         let safeItem = SourceMangaItem(sourceId: "\(prefix)-0", remoteUrl: "/safe", title: "Obra Segura", coverUrl: nil, genres: ["Action"], hasFullMetadata: true)
         let adultItem = SourceMangaItem(sourceId: "\(prefix)-1", remoteUrl: "/adult", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"], hasFullMetadata: true)
         let feed = CatalogFeed(testSources: [CachedResultSource(item: safeItem), CachedResultSource(item: adultItem)])
-        feed.reset(filter: .all, mode: .popular, includeNsfw: false)
+        feed.reset(filter: .all, mode: .popular)
         for _ in 0..<200 {
             if feed.isExhausted && !feed.works.isEmpty && feed.blockedCount > 0 { break }
             try await Task.sleep(nanoseconds: 10_000_000)

@@ -14,8 +14,8 @@ struct EngineParserTests {
         HTMLDocument(html: text, url: URL(string: base))!
     }
 
-    private func config(_ type: String) -> KeiyoushiEngineConfig {
-        KeiyoushiEngineConfig(type: type)
+    private func config(_ type: String) -> SourceEngineConfig {
+        SourceEngineConfig(type: type)
     }
 
     // MARK: - Temas

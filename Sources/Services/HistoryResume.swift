@@ -17,7 +17,7 @@ enum HistoryResume {
         var errorDescription: String? {
             switch self {
             case .missingChapter: return "Este item do histórico é de uma versão antiga do app. Abra a obra para continuar."
-            case .sourceUnavailable(let id): return "A fonte \(SourceManager.shared.sourceName(id: id)) não está disponível."
+            case .sourceUnavailable(let id): return "A fonte \(SourceRouter.shared.sourceName(id: id)) não está disponível."
             }
         }
     }
@@ -55,7 +55,7 @@ enum HistoryResume {
         if !saved.isEmpty {
             list = saved
         } else {
-            guard let source = SourceManager.shared.getSource(id: target.sourceId) else {
+            guard let source = SourceRouter.shared.getSource(id: target.sourceId) else {
                 throw Failure.sourceUnavailable(target.sourceId)
             }
             let (_, chapters) = try await source.fetchDetails(remoteUrl: target.mangaRemoteUrl)
