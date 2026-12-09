@@ -47,7 +47,7 @@ public final class ImageCache {
         if let cached = image(for: urlString) {
             return cached
         }
-        guard let data = await disk.fetch(urlString: urlString, referer: referer),
+        guard let data = await disk.fetchCover(urlString: urlString, referer: referer),
               let img = UIImage(data: data) else { return nil }
         memoryCache.setObject(img, forKey: NSString(string: urlString), cost: data.count)
         return img
