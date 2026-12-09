@@ -10,7 +10,6 @@ public struct SettingsView: View {
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
     @AppStorage("chapter_swipe_start") private var swipeStart = ChapterSwipeAction.toggleBookmark.rawValue
     @AppStorage("chapter_swipe_end") private var swipeEnd = ChapterSwipeAction.toggleRead.rawValue
-    @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @AppStorage(Preferences.Key.readerVolumeButtons) private var volumeButtons = Preferences.Default.readerVolumeButtons
     @AppStorage(Preferences.Key.readerInvertVolumeButtons) private var invertVolumeButtons = Preferences.Default.readerInvertVolumeButtons
 
@@ -29,53 +28,7 @@ public struct SettingsView: View {
             Form {
                 Group {
                     Section {
-                        NavigationLink {
-                            SourcesCatalogView()
-                        } label: {
-                            LabeledContent("Catálogo de fontes") {
-                                Text("\(router.totalSourceCount)")
-                                    .monospacedDigit()
-                            }
-                        }
-                        .accessibilityValue("\(router.totalSourceCount) fontes integradas")
-
-                        // Antes era a aba "Fontes" do Explorar
-                        NavigationLink("Fontes") {
-                            SourcesListView()
-                                .navigationTitle("Fontes")
-                                .navigationBarTitleDisplayMode(.inline)
-                        }
-
-                        Picker("Idioma preferido", selection: diagnosticBinding($filterRaw, "settings_filter_raw")) {
-                            ForEach(LanguageFilter.allCases) { Text($0.title).tag($0.rawValue) }
-                        }
-                        .diagnosticControl("settings_filter_raw")
-
-                        Button {
-                            OperationalDiagnostics.shared.activate("settings_refresh_sources")
-                            Task { await router.probeNativeSources() }
-                        } label: {
-                            HStack {
-                                Text("Verificar fontes nativas")
-                                Spacer()
-                                if router.isProbing {
-                                    ProgressView()
-                                } else if let updated = router.lastHealthCheck {
-                                    Text(updated.formatted(.relative(presentation: .named)))
-                                        .foregroundStyle(Theme.inkTertiary)
-                                }
-                            }
-                        }
-                        .diagnosticControl("settings_refresh_sources")
-                        .disabled(router.isProbing)
-
-                        if router.unhealthySourceCount > 0 {
-                            Button("Limpar falhas temporárias (\(router.unhealthySourceCount))") {
-                                router.resetAllHealth()
-                            }
-                        }
-                    } header: {
-                        Text("Fontes")
+                        NavigationLink("Fontes") { SourceSettingsView() }
                     }
 
                     Section("Biblioteca") {
