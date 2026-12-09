@@ -36,6 +36,9 @@ public final class MangaThemesiaSource: ThemeSource, MangaSource {
             let title = link.attr("title")?.nilIfEmpty ?? card.first(".//div[\(cls("tt"))]")?.text ?? link.text
             guard !title.isEmpty else { return nil }
             var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.imageURL)
+            if card.first(".//*[\(cls("adult")) or \(cls("nsfw")) or \(cls("limit"))[contains(., '18')]]") != nil {
+                result.genres = ["18+"]
+            }
             // O tema mostra o último capítulo, mas sem data
             result.latestChapterName = card.first(".//*[\(cls("epxs"))]")?.text.nilIfEmpty
             return result
@@ -56,7 +59,13 @@ public final class MangaThemesiaSource: ThemeSource, MangaSource {
             let paragraphs = node.select(".//p").map(\.text).filter { !$0.isEmpty }
             return paragraphs.isEmpty ? node.text : paragraphs.joined(separator: "\n\n")
         }
-        let genres = doc.select("//span[\(cls("mgen"))]/a | //div[\(cls("gnr"))]/a | //div[\(cls("seriestugenre"))]/a").map(\.text).filter { !$0.isEmpty }
+        var genres = doc.select("//span[\(cls("mgen"))]/a | //div[\(cls("gnr"))]/a | //div[\(cls("seriestugenre"))]/a").map(\.text).filter { !$0.isEmpty }
+        if doc.first("//span[\(cls("adult")) or \(cls("nsfw"))] | //div[\(cls("seriestualert"))]") != nil {
+            genres.append("18+")
+        } else if let rating = info(doc, labels: ["rating", "classificação", "age", "idade", "mature"]),
+                  ContentFilter.isAdultTag(rating) || rating.contains("18") {
+            genres.append("18+")
+        }
         let cover = doc.first("//div[\(cls("thumb"))]//img | //div[\(cls("infomanga"))]//div[@itemprop='image']//img")?.imageURL
             ?? doc.first("//meta[@property='og:image']")?.attr("content")
 

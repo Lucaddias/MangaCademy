@@ -5,7 +5,6 @@ public struct MangaDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @Query private var libraryMatches: [Manga]
     @Query private var chapterStates: [Chapter]
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
@@ -105,7 +104,7 @@ public struct MangaDetailView: View {
 
     public var body: some View {
         List {
-            if blockAdult && model.isAdult {
+            if model.isAdult {
                 blockedNotice
                     .listRowSeparator(.hidden)
             } else {
@@ -348,7 +347,7 @@ public struct MangaDetailView: View {
                 .diagnosticControl("work_selection_mark_previous")
                 .accessibilityLabel("Marcar anteriores como lidos")
             }
-        } else {
+        } else if !model.isAdult {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Próximo capítulo") {
@@ -557,15 +556,15 @@ public struct MangaDetailView: View {
         }
     }
 
-    /// Obra com tag adulta enquanto o filtro está ligado em Ajustes.
+    /// Obra com conteúdo +18 bloqueado permanentemente.
     private var blockedNotice: some View {
         VStack(spacing: 12) {
             Image(systemName: "eye.slash")
                 .font(.largeTitle)
                 .foregroundStyle(Theme.inkTertiary)
-            Text("Obra bloqueada")
+            Text("Conteúdo +18 bloqueado")
                 .textRole(.section)
-            Text("Marcada como adulta. Dá para liberar em Ajustes.")
+            Text("Esta obra foi ocultada porque contém conteúdo adulto (+18).")
                 .textRole(.meta)
                 .multilineTextAlignment(.center)
         }

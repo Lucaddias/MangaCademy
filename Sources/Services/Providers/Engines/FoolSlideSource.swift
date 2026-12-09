@@ -59,8 +59,11 @@ public final class FoolSlideSource: ThemeSource, MangaSource {
     }
 
     public func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
-        // O formulário "adult=true" passa pelo aviso de conteúdo adulto
-        let doc = try await http.postFormHTML(absoluteURL(remoteUrl), fields: [("adult", "true")])
+        let doc = try await http.html(absoluteURL(remoteUrl))
+        if doc.first("//input[@name='adult']") != nil {
+            let blockedTitle = doc.first("//h1[\(cls("title"))]")?.text.nilIfEmpty ?? remoteUrl
+            return (SourceMangaDetail(remoteUrl: remoteUrl, title: blockedTitle, genres: ["Adult"]), [])
+        }
         let info = doc.first("//div[\(cls("info"))]")
         var author: String?, artist: String?, description: String?
         for label in info?.select(".//b") ?? [] {
@@ -92,8 +95,11 @@ public final class FoolSlideSource: ThemeSource, MangaSource {
 
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {
         let chapterURL = absoluteURL(chapterRemoteUrl)
-        let (data, finalURL) = try await http.postForm(chapterURL, fields: [("adult", "true")])
+        let (data, finalURL) = try await http.data(chapterURL)
         let html = String(decoding: data, as: UTF8.self)
+        if html.contains("name=\"adult\"") || html.contains("name='adult'") {
+            throw HTTPError.parse("conteúdo +18 bloqueado")
+        }
         guard let match = Self.pagesRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
               let range = Range(match.range(at: 1), in: html),
               let pages = try? JSONSerialization.jsonObject(with: Data(html[range].utf8)) as? [[String: Any]] else {

@@ -232,4 +232,18 @@ struct SearchMergeIntegrationTests {
         #expect(feed.works.first?.refs.count == 3)
         #expect(feed.works.first?.id == originalId)
     }
+
+    @Test func catalogFeedFiltersOutAdultWorksUnconditionally() async throws {
+        let prefix = UUID().uuidString
+        let safeItem = SourceMangaItem(sourceId: "\(prefix)-0", remoteUrl: "/safe", title: "Obra Segura", coverUrl: nil, genres: ["Action"], hasFullMetadata: true)
+        let adultItem = SourceMangaItem(sourceId: "\(prefix)-1", remoteUrl: "/adult", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"], hasFullMetadata: true)
+        let feed = CatalogFeed(testSources: [CachedResultSource(item: safeItem), CachedResultSource(item: adultItem)])
+        feed.reset(filter: .all, mode: .popular, includeNsfw: false)
+        for _ in 0..<200 {
+            if feed.isExhausted && !feed.works.isEmpty && feed.blockedCount > 0 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.map(\.title) == ["Obra Segura"])
+        #expect(feed.blockedCount == 1)
+    }
 }

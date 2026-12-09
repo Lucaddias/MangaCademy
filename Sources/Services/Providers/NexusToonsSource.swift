@@ -29,8 +29,11 @@ public final class NexusToonsSource: MangaSource {
 
     private func list(_ url: String) async throws -> SourceMangaPage {
         guard let json = try await http.json(url, headers: headers) as? [String: Any] else { return .empty }
-        let items: [SourceMangaItem] = json.array("data").compactMap { item in
+        let rawItems = json.array("data")
+        let items: [SourceMangaItem] = rawItems.compactMap { item in
             guard let slug = item.string("slug"), let title = item.string("title") else { return nil }
+            let genres = Self.genres(item)
+            guard !ContentFilter.isAdult(genres: genres) else { return nil }
             return SourceMangaItem(
                 sourceId: id,
                 remoteUrl: slug,
@@ -39,7 +42,7 @@ public final class NexusToonsSource: MangaSource {
                 status: item.string("status"),
                 languages: [language],
                 altTitles: Self.alternativeTitles(item["alternativeTitles"]),
-                genres: Self.genres(item),
+                genres: genres,
                 hasFullMetadata: true,
                 latestChapterName: Self.latestChapterName(item),
                 latestChapterDate: item.string("lastChapterAt").flatMap(DateParsing.iso)
@@ -47,7 +50,7 @@ public final class NexusToonsSource: MangaSource {
         }
         let page = json.int("page") ?? 1
         let pages = json.int("pages") ?? page
-        return SourceMangaPage(items: items, hasNextPage: page < pages && !items.isEmpty)
+        return SourceMangaPage(items: items, hasNextPage: page < pages && !rawItems.isEmpty)
     }
 
     /// A listagem traz os últimos capítulos (`chapters`): o mais novo é o de maior número.

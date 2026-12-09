@@ -25,9 +25,8 @@ public final class MangaDexSource: LanguageScopedSource {
         MangaDexSource(languageFilter: filter, includeNsfw: includeNsfw)
     }
 
-    private var contentRatings: [String] {
-        includeNsfw ? ["safe", "suggestive", "erotica", "pornographic"] : ["safe", "suggestive"]
-    }
+    /// Conteúdo +18 fica sempre de fora, no catálogo e nos capítulos.
+    private let contentRatings = ["safe", "suggestive"]
 
     // MARK: - Catálogo
 
@@ -116,6 +115,7 @@ public final class MangaDexSource: LanguageScopedSource {
 
     private func makeItem(_ manga: [String: Any]) -> SourceMangaItem? {
         guard let mangaId = manga.string("id"), let attrs = manga.dict("attributes") else { return nil }
+        if ["erotica", "pornographic"].contains(attrs.string("contentRating") ?? "") { return nil }
         let titles = allTitles(attrs)
         let languages = (attrs["availableTranslatedLanguages"] as? [Any] ?? [])
             .compactMap { $0 as? String }
@@ -217,7 +217,7 @@ public final class MangaDexSource: LanguageScopedSource {
                 ("includeExternalUrl", "0"),
                 ("includeEmptyPages", "0"),
             ]
-            params += ["safe", "suggestive", "erotica", "pornographic"].map { ("contentRating[]", $0) }
+            params += contentRatings.map { ("contentRating[]", $0) }
             let response = try await http.json(url("/manga/\(mangaId)/feed", params), userAgent: userAgent)
             let (data, total) = try Self.chapterFeedPage(response)
             for ch in data {

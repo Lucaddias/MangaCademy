@@ -7,7 +7,6 @@ public struct BrowseView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
 
     @AppStorage(Preferences.Key.catalogSource) private var sourceId = ""
 
@@ -75,7 +74,6 @@ public struct BrowseView: View {
             .onChange(of: model.sort) { _, _ in reload() }
             .onChange(of: sourceId) { _, _ in reload() }
             .onChange(of: showNsfw) { _, _ in reload() }
-            .onChange(of: blockAdult) { _, _ in reload() }
             .task {
                 if model.feed.totalSources == 0 { reload() }
             }

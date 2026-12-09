@@ -30,7 +30,7 @@ public final class WeebCentralSource: MangaSource {
 
     private func list(page: Int, sort: String, text: String?) async throws -> SourceMangaPage {
         var url = "\(baseUrl)/search/data?limit=\(pageSize)&offset=\((page - 1) * pageSize)"
-            + "&sort=\(HTTPClient.queryEncode(sort))&order=Descending&official=Any&anime=Any&adult=Any"
+            + "&sort=\(HTTPClient.queryEncode(sort))&order=Descending&official=Any&anime=Any&adult=False"
             + "&display_mode=\(HTTPClient.queryEncode("Full Display"))"
         if let text, !text.isEmpty { url += "&text=\(HTTPClient.queryEncode(text))" }
         let doc = try await http.html(url, headers: headers)

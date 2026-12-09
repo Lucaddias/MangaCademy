@@ -36,7 +36,7 @@ public final class GlobalComixSource: ThemeSource, MangaSource {
         let payload = try await json("/comics?lang_id%5B%5D=\(apiLanguage)&p=\(page)\(extra)").dict("payload") ?? [:]
         let pagination = payload.dict("pagination") ?? [:]
         let items: [SourceMangaItem] = payload.array("results").compactMap { comic in
-            guard let detail = makeDetail(comic) else { return nil }
+            guard let detail = makeDetail(comic), !ContentFilter.isAdult(genres: detail.genres) else { return nil }
             var result = item(remoteUrl: detail.remoteUrl, title: detail.title, cover: detail.coverUrl)
             result.genres = detail.genres
             result.hasFullMetadata = true
@@ -58,12 +58,24 @@ public final class GlobalComixSource: ThemeSource, MangaSource {
         case "On hold": status = 4
         default: status = 0
         }
+        var genres = [comic.string("category_name")].compactMap { $0?.nilIfEmpty }
+        genres += comic.array("genres").compactMap { $0.string("name")?.nilIfEmpty }
+        genres += comic.array("tags").compactMap { $0.string("name")?.nilIfEmpty }
+        let flaggedAdult = (comic["is_mature"] as? Bool) == true
+            || (comic["is_adult"] as? Bool) == true
+            || (comic["nsfw"] as? Bool) == true
+            || (comic["is_nsfw"] as? Bool) == true
+            || [comic.string("rating"), comic.string("age_rating")]
+                .compactMap { $0?.trimmed.nilIfEmpty }
+                .contains { ContentFilter.isAdultTag($0) || $0.contains("18") }
+        if flaggedAdult { genres.append("Adult") }
+
         return SourceMangaDetail(
             remoteUrl: "\(id)/\(slug)",
             title: name,
             author: (artist?.string("roman_name") ?? artist?.string("name"))?.nilIfEmpty,
             description: comic.string("description")?.nilIfEmpty,
-            genres: [comic.string("category_name")].compactMap { $0?.nilIfEmpty },
+            genres: genres,
             status: status,
             coverUrl: comic.string("image_url")?.nilIfEmpty
         )

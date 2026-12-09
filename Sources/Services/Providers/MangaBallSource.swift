@@ -38,13 +38,14 @@ public final class MangaBallSource: ThemeSource, MangaSource {
     }
 
     private func searchPage(page: Int, params: String) async throws -> SourceMangaPage {
-        let adult = Preferences.blockAdultTags ? "no_18" : "all"
         let languages = HTTPClient.queryEncode(siteLanguages.joined(separator: ","))
-        let urlString = "\(baseUrl)/api/v1/title/search-advanced?page=\(page)&limit=24&tag_mode=AND&adult_mode=\(adult)&lang=\(languages)\(params)"
+        let urlString = "\(baseUrl)/api/v1/title/search-advanced?page=\(page)&limit=24&tag_mode=AND&adult_mode=no_18&lang=\(languages)\(params)"
         guard let root = try await http.json(urlString) as? [String: Any] else { return .empty }
         let pagination = root.dict("pagination") ?? [:]
         let items: [SourceMangaItem] = root.array("data").compactMap { title in
-            guard let detail = makeDetail(title) else { return nil }
+            guard (title["is18plus"] as? Bool) != true,
+                  let detail = makeDetail(title),
+                  !ContentFilter.isAdult(genres: detail.genres) else { return nil }
             var result = item(remoteUrl: detail.remoteUrl, title: detail.title, cover: detail.coverUrl)
             result.genres = detail.genres
             result.altTitles = detail.altTitles

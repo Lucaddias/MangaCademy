@@ -82,7 +82,6 @@ public final class CatalogFeed {
     private let injectedSources: [MangaSource]?
     private var targetCount = 0
     private var includeNsfw = false
-    private var blockAdult = true
 
     // MARK: Recentes
 
@@ -124,7 +123,7 @@ public final class CatalogFeed {
     /// Permite exercitar o agendamento com fontes controladas em testes.
     init(testSources: [MangaSource]) { injectedSources = testSources }
 
-    /// Reinicia o feed (troca de filtro, modo, busca, fonte ou do filtro de conteúdo adulto).
+    /// Reinicia o feed (troca de filtro, modo, busca, fonte ou das fontes +18).
     public func reset(filter: LanguageFilter, mode: Mode, includeNsfw: Bool, sourceId: String? = nil) {
         pageTasks.values.forEach { $0.cancel() }
         pageTasks.removeAll()
@@ -137,7 +136,6 @@ public final class CatalogFeed {
         self.sourceId = sourceId
         self.mode = mode
         self.includeNsfw = includeNsfw
-        blockAdult = Preferences.blockAdultTags
         merger = WorkMerger(canMergeIdentities: canMergeIdentities)
         works = []
         isExhausted = false
@@ -207,7 +205,7 @@ public final class CatalogFeed {
     /// Obras que já aparecem (ou vão aparecer na próxima publicação).
     /// Com tags escolhidas, só as que têm as tags (contadas na última publicação).
     private var visibleCount: Int {
-        tagFilter.isEmpty ? merger.works.count - (blockAdult ? merger.adultCount : 0) : matchingCount
+        tagFilter.isEmpty ? merger.works.count - merger.adultCount : matchingCount
     }
     private var matchingCount = 0
 
@@ -527,12 +525,9 @@ public final class CatalogFeed {
         if !Preferences.showNsfwSources {
             list = list.filter { !$0.onlyAdultSources }
         }
-        if blockAdult {
-            if merger.adultCount > 0 { list = list.filter { !$0.isAdult } }
-            blockedCount = merger.adultCount
-        } else {
-            blockedCount = 0
-        }
+        // Conteúdo +18 fica sempre bloqueado
+        if merger.adultCount > 0 { list = list.filter { !$0.isAdult } }
+        blockedCount = merger.adultCount
         loadedCount = list.count
         availableTags = GenreTags.counts(list.map(\.genres), includeAllGenres: true)
         if !tagFilter.isEmpty {

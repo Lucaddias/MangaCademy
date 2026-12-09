@@ -555,12 +555,14 @@ final class LibraryUpdater {
         refreshMetadata: Bool,
         filter: LanguageFilter
     ) throws -> [SourceChapterItem] {
+        if state.isAdult { return [] }
         guard !state.chapters.isEmpty else {
             throw UpdateFailure(message: state.failures.first ?? "Nenhum capítulo encontrado")
         }
         var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == mangaId && $0.isFavorite })
         descriptor.fetchLimit = 1
         guard let manga = try context.fetch(descriptor).first else { return [] }
+        if ContentFilter.isAdult(genres: manga.genres) { return [] }
 
         let excluded = Set(manga.excludedScanlators)
         let visible = state.chapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
