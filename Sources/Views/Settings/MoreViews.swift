@@ -15,8 +15,6 @@ struct StatsView: View {
         var unread = 0
         var readingTime: Double = 0
         var downloaded = 0
-        var tracked = 0
-        var meanScore: Double?
         var sources = 0
     }
 
@@ -34,10 +32,6 @@ struct StatsView: View {
                     row("Não lidos", "\(stats.unread)")
                     row("Baixados", "\(stats.downloaded)")
                     row("Tempo de leitura", Self.duration(stats.readingTime))
-                }
-                Section("Rastreamento") {
-                    row("Obras rastreadas", "\(stats.tracked)")
-                    row("Nota média", stats.meanScore.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–")
                 }
             } else {
                 ProgressView()
@@ -75,10 +69,6 @@ struct StatsView: View {
         stats.sources = Set(favorites.flatMap { manga in UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.sourceId) + [manga.sourceId] }).count
         stats.readingTime = ((try? modelContext.fetch(FetchDescriptor<HistoryEntry>())) ?? []).reduce(0) { $0 + $1.timeRead }
         stats.downloaded = favorites.reduce(0) { $0 + DownloadStore.shared.downloadedCount(mangaId: $1.id) }
-        let tracks = (try? modelContext.fetch(FetchDescriptor<TrackRecord>())) ?? []
-        stats.tracked = Set(tracks.map(\.mangaId)).count
-        let scores = tracks.map(\.score).filter { $0 > 0 }
-        stats.meanScore = scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
         return stats
     }
 }

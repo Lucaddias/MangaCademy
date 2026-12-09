@@ -30,7 +30,6 @@ public struct MangaDetailView: View {
     @State private var searchQuery: SearchRequest?
     @State private var downloadVersion = 0
     @State private var webTarget: WebTarget?
-    @State private var showTracking = false
     /// "Marcar todos como lidos" (true) ou "Desmarcar todos" (false) esperando confirmação.
     @State private var bulkRead: Bool?
     /// O cabeçalho (com o título) está na tela; quando sai, o título vai para a barra.
@@ -147,9 +146,6 @@ public struct MangaDetailView: View {
                 coverUrl: coverUrl
             )
             .environment(\.diagnosticReaderOpening, readerOpening)
-        }
-        .sheet(isPresented: $showTracking) {
-            TrackingSheet(mangaId: progressId, title: model.displayTitle)
         }
         .sheet(item: $webTarget) { target in
             SourceWebView(title: target.title, url: target.url) {
@@ -405,10 +401,6 @@ public struct MangaDetailView: View {
                             showNotes = true
                         } label: { Label("Notas", systemImage: "note.text") }
                     }
-                    Button {
-                        OperationalDiagnostics.shared.activate("work_tracking")
-                        showTracking = true
-                    } label: { Label("Rastreamento", systemImage: "chart.line.uptrend.xyaxis") }
                     Button {
                         OperationalDiagnostics.shared.activate("work_menu_sources")
                         showSources = true

@@ -31,12 +31,10 @@ final class LibraryViewModel {
         in tab: String,
         favorites: [Manga],
         categories: [MangaCategory],
-        activeChapters: [Chapter],
-        trackRecords: [TrackRecord]
+        activeChapters: [Chapter]
     ) -> [Manga] {
         let started = Set(activeChapters.filter { $0.isRead || $0.lastPageRead > 0 }.map(\.mangaId))
         let bookmarked = Set(activeChapters.filter(\.isBookmarked).map(\.mangaId))
-        let tracked = Set(trackRecords.map(\.mangaId))
         let candidates = mangas(in: tab, categories: categories, favorites: favorites)
         let byId = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let entries = candidates.map { manga -> LibraryEntry in
@@ -59,8 +57,7 @@ final class LibraryViewModel {
                 favoriteAt: manga.favoriteAt,
                 isStarted: started.contains(manga.id),
                 hasBookmarks: bookmarked.contains(manga.id),
-                isDownloaded: (downloadCounts[manga.id] ?? 0) > 0,
-                isTracked: tracked.contains(manga.id)
+                isDownloaded: (downloadCounts[manga.id] ?? 0) > 0
             )
         }
         var filters = LibraryQuery.Filters()
@@ -69,7 +66,6 @@ final class LibraryViewModel {
         filters.completed = settings.filterCompleted
         filters.bookmarked = settings.filterBookmarked
         filters.downloaded = DownloadSettings.shared.downloadedOnly ? .include : settings.filterDownloaded
-        filters.tracked = settings.filterTracked
         filters.tags = settings.filterTags
         return LibraryQuery.apply(entries, filters: filters, search: searchText, sort: settings.sort, ascending: settings.ascending, seed: settings.randomSeed)
             .compactMap { byId[$0.id] }
