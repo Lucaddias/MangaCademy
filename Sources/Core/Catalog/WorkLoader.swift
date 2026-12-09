@@ -125,7 +125,7 @@ public final class WorkLoader {
     public var onUpdate: (@MainActor (WorkLoadState, Int) -> Void)?
 
     private let filter: LanguageFilter
-    /// Procura a obra também no MangaDex e no ComicK (desligado na atualização da biblioteca).
+    /// Procura a obra também no MangaDex (desligado na atualização da biblioteca).
     private let lookupOtherLanguages: Bool
     /// Limita a consulta às fontes deste idioma (nil = todas).
     private let preferredLanguage: String?
@@ -165,7 +165,7 @@ public final class WorkLoader {
     ) -> [WorkSourceRef] {
         func effectiveLanguages(_ ref: WorkSourceRef) -> [String] {
             if !ref.languages.isEmpty { return ref.languages }
-            if let sourceLang = SourceManager.shared.getSource(id: ref.sourceId)?.language {
+            if let sourceLang = SourceRouter.shared.getSource(id: ref.sourceId)?.language {
                 return [sourceLang]
             }
             return ["all"]
@@ -204,7 +204,7 @@ public final class WorkLoader {
     }
 
     /// Consulta as fontes da obra (as do idioma preferido primeiro, no máximo 6 ao mesmo tempo)
-    /// e procura a mesma obra no MangaDex e no ComicK para listar mais idiomas.
+    /// e procura a mesma obra no MangaDex para listar mais idiomas.
     public func load() async {
         let existingRefs = state.work.refs
         let titleKeys = state.work.titleKeys
@@ -219,13 +219,10 @@ public final class WorkLoader {
         var pending = refs.makeIterator()
 
         await withTaskGroup(of: SourceOutcome.self) { group in
-            if lookupOtherLanguages {
-                for sourceId in ["mangadex", "comick"]
-                where !existingRefs.contains(where: { $0.sourceId == sourceId }) {
-                    pendingSources += 1
-                    group.addTask {
-                        await Self.lookupMultiLanguage(sourceId: sourceId, titles: titles, titleKeys: titleKeys)
-                    }
+            if lookupOtherLanguages, !existingRefs.contains(where: { $0.sourceId == "mangadex" }) {
+                pendingSources += 1
+                group.addTask {
+                    await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys)
                 }
             }
             for _ in 0..<Self.maxConcurrentSources {
@@ -291,7 +288,7 @@ public final class WorkLoader {
     }
 
     private static func fetch(_ ref: WorkSourceRef) async -> SourceOutcome {
-        guard let source = SourceManager.shared.getSource(id: ref.sourceId) else {
+        guard let source = SourceRouter.shared.getSource(id: ref.sourceId) else {
             return SourceOutcome(
                 ref: ref,
                 sourceLanguage: "all",
@@ -332,7 +329,7 @@ public final class WorkLoader {
         titles: [String],
         titleKeys: Set<String>
     ) async -> SourceOutcome {
-        guard let source = SourceManager.shared.getSource(id: sourceId) else {
+        guard let source = SourceRouter.shared.getSource(id: sourceId) else {
             return SourceOutcome(
                 ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
                 altTitles: [], failure: nil, blocked: false

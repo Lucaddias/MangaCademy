@@ -1,6 +1,6 @@
 import Foundation
 
-/// ComicK (extensão all.comicklive do Keiyoushi). Uma fonte com capítulos em vários idiomas.
+/// ComicK — fonte nativa multi-idioma com capítulos em vários idiomas.
 public final class ComicKSource: LanguageScopedSource {
     public let id: String = "comick"
     public let name: String = "ComicK"
@@ -9,21 +9,19 @@ public final class ComicKSource: LanguageScopedSource {
 
     private let http = HTTPClient.shared
     private let languageFilter: LanguageFilter
-    private let includeNsfw: Bool
     /// Cursores de paginação (a API usa `next_cursor` em vez de número de página).
     private var cursors: [String: String] = [:]
     private let lock = NSLock()
 
-    public init(baseUrl: String = "https://comick.live", languageFilter: LanguageFilter = .all, includeNsfw: Bool = false) {
+    public init(baseUrl: String = "https://comick.live", languageFilter: LanguageFilter = .all) {
         self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
         self.languageFilter = languageFilter
-        self.includeNsfw = includeNsfw
     }
 
     /// O catálogo do ComicK não filtra por idioma; a maioria das obras tem capítulos em inglês,
     /// então ele participa de "Inglês" e "Todos", mas não de "Português".
-    public func scoped(to filter: LanguageFilter, includeNsfw: Bool) -> MangaSource? {
-        filter == .portuguese ? nil : ComicKSource(baseUrl: baseUrl, languageFilter: filter, includeNsfw: includeNsfw)
+    public func scoped(to filter: LanguageFilter) -> MangaSource? {
+        filter == .portuguese ? nil : ComicKSource(baseUrl: baseUrl, languageFilter: filter)
     }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
@@ -73,7 +71,7 @@ public final class ComicKSource: LanguageScopedSource {
     private func makeItem(_ comic: [String: Any]) -> SourceMangaItem? {
         guard let slug = comic.string("slug"), let title = comic.string("title") else { return nil }
         let rating = comic.string("content_rating") ?? "safe"
-        if !includeNsfw && rating == "erotica" { return nil }
+        if rating == "erotica" || rating == "pornographic" { return nil }
         // `chapter_latest_by_langs` (só em "Recentes") revela os idiomas disponíveis
         let latestByLang = comic["chapter_latest_by_langs"] as? [String: [String: Any]] ?? [:]
         let languages = latestByLang.keys.map(LanguageCode.normalize)
@@ -137,7 +135,7 @@ public final class ComicKSource: LanguageScopedSource {
         default: break
         }
         genres += comic.array("md_comic_md_genres").compactMap { $0.dict("md_genres")?.string("name") }
-        if comic.string("content_rating") == "erotica" { genres.append("Adult") }
+        if ["erotica", "pornographic"].contains(comic.string("content_rating") ?? "") { genres.append("Adult") }
 
         return SourceMangaDetail(
             remoteUrl: remoteUrl,

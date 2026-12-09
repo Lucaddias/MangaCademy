@@ -1,6 +1,6 @@
 import Foundation
 
-public enum HTTPError: LocalizedError {
+public enum HTTPError: LocalizedError, Equatable, Sendable {
     case badURL(String)
     case badStatus(Int)
     case blocked

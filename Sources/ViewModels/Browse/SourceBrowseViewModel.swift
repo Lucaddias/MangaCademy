@@ -22,6 +22,7 @@ final class SourceBrowseViewModel {
 
     private var page = 0
     private var generation = 0
+    private var activeTask: Task<Void, Never>?
 
     init(source: MangaSource) {
         self.source = source
@@ -52,6 +53,8 @@ final class SourceBrowseViewModel {
 
     func reset() {
         generation += 1
+        activeTask?.cancel()
+        activeTask = nil
         works = []
         page = 0
         hasNext = true
@@ -63,43 +66,60 @@ final class SourceBrowseViewModel {
     func loadMore() {
         guard hasNext, !isLoading else { return }
         isLoading = true
-        let next = page + 1
         let current = generation
         let query = activeQuery
         let mode = mode
-        Task { @MainActor in
-            do {
-                let result: SourceMangaPage
-                if let query {
-                    result = try await source.search(query: query, page: next)
-                } else if mode == .latest {
-                    result = try await source.fetchLatest(page: next)
-                } else {
-                    result = try await source.fetchPopular(page: next)
-                }
-                guard current == generation else { return }
-                if query == nil, mode == .latest { onLatestPage?(result.items) }
-                let known = Set(works.map(\.id))
-                let fallback = source.language == "all" ? [] : [source.language]
-                let new = result.items.compactMap { item -> UnifiedWork? in
-                    let ref = WorkSourceRef(
-                        sourceId: source.id, sourceName: source.name, remoteUrl: item.remoteUrl, title: item.title,
-                        coverUrl: item.coverUrl, languages: item.languages.isEmpty ? fallback : item.languages
-                    )
-                    var work = UnifiedWork(ref: ref, altTitles: item.altTitles, genres: item.genres)
-                    work.noteLatestChapter(name: item.latestChapterName, date: item.latestChapterDate)
-                    if known.contains(work.id) || (Preferences.blockAdultTags && work.isAdult) { return nil }
-                    return work
-                }
-                works += new
-                page = next
-                hasNext = result.hasNextPage && !result.items.isEmpty
-            } catch {
-                guard current == generation else { return }
-                self.error = error
-                hasNext = false
+        activeTask = Task { @MainActor in
+            defer {
+                if current == generation { isLoading = false }
             }
-            isLoading = false
+            var candidatePage = page + 1
+            var emptyPagesSkipped = 0
+
+            while current == generation {
+                do {
+                    let result: SourceMangaPage
+                    if let query {
+                        result = try await source.search(query: query, page: candidatePage)
+                    } else if mode == .latest {
+                        result = try await source.fetchLatest(page: candidatePage)
+                    } else {
+                        result = try await source.fetchPopular(page: candidatePage)
+                    }
+                    guard current == generation, !Task.isCancelled else { return }
+                    if query == nil, mode == .latest { onLatestPage?(result.items) }
+
+                    let known = Set(works.map(\.id))
+                    let fallback = source.language == "all" ? [] : [source.language]
+                    let new = result.items.compactMap { item -> UnifiedWork? in
+                        let ref = WorkSourceRef(
+                            sourceId: source.id, sourceName: source.name, remoteUrl: item.remoteUrl, title: item.title,
+                            coverUrl: item.coverUrl, languages: item.languages.isEmpty ? fallback : item.languages
+                        )
+                        var work = UnifiedWork(ref: ref, altTitles: item.altTitles, genres: item.genres)
+                        work.noteLatestChapter(name: item.latestChapterName, date: item.latestChapterDate)
+                        if known.contains(work.id) || work.isAdult { return nil }
+                        return work
+                    }
+                    works += new
+                    page = candidatePage
+                    let moreAvailable = result.hasNextPage
+                    hasNext = moreAvailable
+
+                    // Se toda a página foi bloqueada pelo filtro +18 e houver mais páginas, avança até 3.
+                    if new.isEmpty, moreAvailable, emptyPagesSkipped < 3 {
+                        emptyPagesSkipped += 1
+                        candidatePage += 1
+                        continue
+                    }
+                    break
+                } catch {
+                    guard current == generation, !Task.isCancelled else { return }
+                    self.error = error
+                    hasNext = false
+                    break
+                }
+            }
         }
     }
 }

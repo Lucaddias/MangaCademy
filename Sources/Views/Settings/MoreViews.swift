@@ -197,11 +197,10 @@ struct DataCleanupView: View {
     }
 }
 
-/// Primeiro uso: idioma, conteúdo adulto, avisos e backup do Mihon.
+/// Primeiro uso: idioma, avisos e backup do Mihon.
 struct OnboardingView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @State private var notificationsAsked = false
     @State private var showBackup = false
 
@@ -222,10 +221,6 @@ struct OnboardingView: View {
                     Text("Idioma preferido")
                 } footer: {
                     Text("O Explorar mostra obras de todos os idiomas; os capítulos neste idioma aparecem primeiro.")
-                }
-                Section {
-                    Toggle("Esconder conteúdo adulto", isOn: diagnosticBinding($blockAdult, "mores_block_adult"))
-                    .diagnosticControl("mores_block_adult")
                 }
                 Section {
                     Button(notificationsAsked ? "Pedido enviado" : "Avisar sobre capítulos novos") {

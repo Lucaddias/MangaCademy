@@ -86,7 +86,7 @@ struct SearchSchedulingTests {
         let prefix = UUID().uuidString
         let sources = (0..<20).map { SlowSearchSource(id: "\(prefix)-\($0)", probe: probe) }
         let feed = CatalogFeed(testSources: sources)
-        feed.reset(filter: .all, mode: .search("Monarca"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("Monarca"))
         var peak = 0
         for _ in 0..<600 {
             peak = max(peak, feed.verifyingCount)
@@ -104,13 +104,13 @@ struct SearchSchedulingTests {
         let prefix = UUID().uuidString
         let sources = (0..<4).map { SlowSearchSource(id: "\(prefix)-\($0)", probe: probe, itemsPerPage: 5) }
         let feed = CatalogFeed(testSources: sources)
-        feed.reset(filter: .all, mode: .search("antigo"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("antigo"))
         for _ in 0..<100 {
             if await probe.metadataStarted > 0 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         #expect(await probe.metadataStarted > 0)
-        feed.reset(filter: .all, mode: .search("novo"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("novo"))
         for _ in 0..<400 {
             if await probe.count("novo") == sources.count && !feed.isLoading && !feed.works.isEmpty { break }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -122,17 +122,40 @@ struct SearchSchedulingTests {
     }
 }
 
+private actor ReleaseGate {
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if released { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        released = true
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
+    }
+}
+
 private final class CachedResultSource: MangaSource, @unchecked Sendable {
     let item: SourceMangaItem
     let delay: UInt64
+    let gate: ReleaseGate?
     var id: String { item.sourceId }
     var name: String { item.sourceId }
     let language = "all"
     let baseUrl = ""
-    init(item: SourceMangaItem, delay: UInt64 = 0) { self.item = item; self.delay = delay }
+    init(item: SourceMangaItem, delay: UInt64 = 0, gate: ReleaseGate? = nil) {
+        self.item = item
+        self.delay = delay
+        self.gate = gate
+    }
     func fetchPopular(page: Int) async throws -> SourceMangaPage { try await search(query: "", page: page) }
     func fetchLatest(page: Int) async throws -> SourceMangaPage { .empty }
     func search(query: String, page: Int) async throws -> SourceMangaPage {
+        if let gate { await gate.wait() }
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         return SourceMangaPage(items: page == 1 ? [item] : [], hasNextPage: false)
     }
@@ -157,7 +180,7 @@ struct SearchMergeIntegrationTests {
         try context.save()
         let feed = CatalogFeed(testSources: sources)
         SearchResultsView.configureSafety(feed, context: context)
-        feed.reset(filter: .all, mode: .search("Obra"), includeNsfw: false)
+        feed.reset(filter: .all, mode: .search("Obra"))
         for _ in 0..<200 {
             if feed.works.count == 2 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -178,18 +201,29 @@ struct SearchMergeIntegrationTests {
         for (index, item) in items.enumerated() {
             MetadataCache.shared.store(refId: item.id, altTitles: index == 2 ? ["O leitor"] : [], genres: [], coverUrl: cover, coverHash: 0x123456789abcdef0)
         }
-        let sources = items.enumerated().map { index, item in
-            CachedResultSource(item: item, delay: UInt64(index) * 300_000_000)
-        }
+        let gate1 = ReleaseGate()
+        let gate2 = ReleaseGate()
+        let sources: [MangaSource] = [
+            CachedResultSource(item: items[0]),
+            CachedResultSource(item: items[1], gate: gate1),
+            CachedResultSource(item: items[2], gate: gate2),
+        ]
         let feed = CatalogFeed(testSources: sources)
         feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
-        feed.reset(filter: .all, mode: .search("Reader"), includeNsfw: false)
-        for _ in 0..<150 {
+        feed.reset(filter: .all, mode: .search("Reader"))
+        for _ in 0..<200 {
+            if feed.works.count == 1 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 1)
+        await gate1.release()
+        for _ in 0..<200 {
             if feed.works.count == 2 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         #expect(feed.works.count == 2)
         let originalId = feed.works.first?.id
+        await gate2.release()
         for _ in 0..<250 {
             if feed.works.count == 1 && feed.works.first?.refs.count == 3 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -197,5 +231,19 @@ struct SearchMergeIntegrationTests {
         #expect(feed.works.count == 1)
         #expect(feed.works.first?.refs.count == 3)
         #expect(feed.works.first?.id == originalId)
+    }
+
+    @Test func catalogFeedFiltersOutAdultWorksUnconditionally() async throws {
+        let prefix = UUID().uuidString
+        let safeItem = SourceMangaItem(sourceId: "\(prefix)-0", remoteUrl: "/safe", title: "Obra Segura", coverUrl: nil, genres: ["Action"], hasFullMetadata: true)
+        let adultItem = SourceMangaItem(sourceId: "\(prefix)-1", remoteUrl: "/adult", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"], hasFullMetadata: true)
+        let feed = CatalogFeed(testSources: [CachedResultSource(item: safeItem), CachedResultSource(item: adultItem)])
+        feed.reset(filter: .all, mode: .popular)
+        for _ in 0..<200 {
+            if feed.isExhausted && !feed.works.isEmpty && feed.blockedCount > 0 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.map(\.title) == ["Obra Segura"])
+        #expect(feed.blockedCount == 1)
     }
 }

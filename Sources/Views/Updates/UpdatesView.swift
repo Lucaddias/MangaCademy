@@ -162,7 +162,7 @@ struct UpdatesView: View {
                     if continuesPrevious {
                         Color.clear
                     } else {
-                        AsyncMangaCover(urlString: work.coverUrl, cornerRadius: Theme.Radius.thumb, referer: work.coverSourceId.flatMap { SourceManager.shared.getSource(id: $0)?.imageReferer })
+                        AsyncMangaCover(urlString: work.coverUrl, cornerRadius: Theme.Radius.thumb, referer: work.coverSourceId.flatMap { SourceRouter.shared.getSource(id: $0)?.imageReferer })
                     }
                 }
                 .frame(width: 40, height: continuesPrevious ? 0 : 60)

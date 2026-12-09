@@ -1,6 +1,6 @@
 import Foundation
 
-/// MangaDex via API oficial (extensão all.mangadex do Keiyoushi).
+/// MangaDex via API oficial — fonte nativa multi-idioma.
 /// Uma única fonte cobre os 60+ idiomas: cada obra informa em quais idiomas tem capítulos.
 public final class MangaDexSource: LanguageScopedSource {
     public let id = "mangadex"
@@ -13,21 +13,17 @@ public final class MangaDexSource: LanguageScopedSource {
     private let userAgent = "MangaCademy-iOS/1.0"
     private let pageSize = 24
     private let languageFilter: LanguageFilter
-    private let includeNsfw: Bool
     private let http = HTTPClient.shared
 
-    public init(languageFilter: LanguageFilter = .all, includeNsfw: Bool = false) {
+    public init(languageFilter: LanguageFilter = .all) {
         self.languageFilter = languageFilter
-        self.includeNsfw = includeNsfw
     }
 
-    public func scoped(to filter: LanguageFilter, includeNsfw: Bool) -> MangaSource? {
-        MangaDexSource(languageFilter: filter, includeNsfw: includeNsfw)
+    public func scoped(to filter: LanguageFilter) -> MangaSource? {
+        MangaDexSource(languageFilter: filter)
     }
 
-    private var contentRatings: [String] {
-        includeNsfw ? ["safe", "suggestive", "erotica", "pornographic"] : ["safe", "suggestive"]
-    }
+    private let contentRatings = ["safe", "suggestive"]
 
     // MARK: - Catálogo
 
@@ -116,6 +112,7 @@ public final class MangaDexSource: LanguageScopedSource {
 
     private func makeItem(_ manga: [String: Any]) -> SourceMangaItem? {
         guard let mangaId = manga.string("id"), let attrs = manga.dict("attributes") else { return nil }
+        if ["erotica", "pornographic"].contains(attrs.string("contentRating") ?? "") { return nil }
         let titles = allTitles(attrs)
         let languages = (attrs["availableTranslatedLanguages"] as? [Any] ?? [])
             .compactMap { $0 as? String }
@@ -217,7 +214,7 @@ public final class MangaDexSource: LanguageScopedSource {
                 ("includeExternalUrl", "0"),
                 ("includeEmptyPages", "0"),
             ]
-            params += ["safe", "suggestive", "erotica", "pornographic"].map { ("contentRating[]", $0) }
+            params += contentRatings.map { ("contentRating[]", $0) }
             let response = try await http.json(url("/manga/\(mangaId)/feed", params), userAgent: userAgent)
             let (data, total) = try Self.chapterFeedPage(response)
             for ch in data {

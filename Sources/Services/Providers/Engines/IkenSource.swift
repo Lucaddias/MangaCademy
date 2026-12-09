@@ -27,7 +27,10 @@ public final class IkenSource: ThemeSource, MangaSource {
         let items: [SourceMangaItem] = posts.compactMap { post in
             guard !isNovel(post), let id = post.int("id"), let slug = post.string("slug"),
                   let title = post.string("postTitle") else { return nil }
+            let genres = Self.extractGenres(from: post)
+            guard !ContentFilter.isAdult(genres: genres) else { return nil }
             var result = item(remoteUrl: "\(slug)#\(id)", title: title, cover: post.string("featuredImage"))
+            result.genres = genres
             // A listagem traz os últimos capítulos de cada obra
             let newest = post.array("chapters")
                 .compactMap { chapter -> (number: String?, date: Date)? in
@@ -45,6 +48,17 @@ public final class IkenSource: ThemeSource, MangaSource {
 
     private func isNovel(_ post: [String: Any]) -> Bool {
         (post["isNovel"] as? Bool) == true || post.string("seriesType")?.lowercased() == "novel"
+    }
+
+    private static func extractGenres(from post: [String: Any]) -> [String] {
+        var genres = post.array("genres").compactMap { $0.string("name") }
+        let flaggedAdult = (post["isAdult"] as? Bool) == true
+            || (post["nsfw"] as? Bool) == true
+            || (post["isNSFW"] as? Bool) == true
+            || (post["adult"] as? Bool) == true
+            || (post["is18Plus"] as? Bool) == true
+        if flaggedAdult { genres.append("Adult") }
+        return genres
     }
 
     public func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
@@ -74,7 +88,7 @@ public final class IkenSource: ThemeSource, MangaSource {
             author: post.string("author")?.nilIfEmpty,
             artist: post.string("artist")?.nilIfEmpty,
             description: description,
-            genres: post.array("genres").compactMap { $0.string("name") },
+            genres: Self.extractGenres(from: post),
             status: statusMap[post.string("seriesStatus") ?? ""] ?? 0,
             coverUrl: post.string("featuredImage"),
             altTitles: alt.map { $0.split(whereSeparator: { ",;/|".contains($0) }).map { String($0).trimmed } } ?? []

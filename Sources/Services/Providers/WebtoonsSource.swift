@@ -1,10 +1,10 @@
 import Foundation
 
-/// Port da extensão Webtoons — src/all/webtoons. Cada idioma é uma fonte própria do catálogo;
+/// Motor Webtoons. Cada idioma é uma fonte própria do catálogo;
 /// o idioma da fonte vira o prefixo das URLs ("en", "es", "zh-hant"...).
 public final class WebtoonsSource: ThemeSource, MangaSource {
     private static let mobileUrl = "https://m.webtoons.com"
-    /// O layout de celular do site é outro: as páginas são pedidas como desktop, igual à extensão.
+    /// O layout de celular do site é outro: as páginas são pedidas como desktop.
     private static let desktopAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private static let episodeRegex = try! NSRegularExpression(
         pattern: #"(?:(s(eason)?|saison|part|vol(ume)?)\s*\.?\s*(\d+).*?)?(.*?(mini|bonus|special).*?)?(e(p(isode)?)?|ch(apter)?)\s*\.?\s*(\d+(\.\d+)?)"#,
@@ -13,7 +13,7 @@ public final class WebtoonsSource: ThemeSource, MangaSource {
 
     private var langCode: String { language.lowercased() }
 
-    public override init(id: String, name: String, language: String, baseUrl: String, config: KeiyoushiEngineConfig) {
+    public override init(id: String, name: String, language: String, baseUrl: String, config: SourceEngineConfig) {
         super.init(id: id, name: name, language: language, baseUrl: baseUrl, config: config)
         // Passa direto pelo aviso de idade e pelo GDPR, no idioma da fonte
         let locale = langCode == "zh-hant" ? "zh_TW" : langCode

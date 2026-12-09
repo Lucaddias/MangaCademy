@@ -1,17 +1,19 @@
 import Foundation
 
-/// NexusToons (extensão pt.spectralscan do Keiyoushi) — API própria com respostas cifradas (OrionCrypto).
+/// NexusToons — fonte nativa com API própria e respostas cifradas (OrionCrypto).
 public final class NexusToonsSource: MangaSource {
     public let id: String = "nexustoons"
     public let name: String = "NexusToons"
     public let language: String = "pt-BR"
-    public let baseUrl: String = "https://nexustoons.com"
+    public let baseUrl: String
 
     private let pageSize = 20
     private let http = HTTPClient.shared
     private let crypto = OrionCrypto.shared
 
-    public init() {}
+    public init(baseUrl: String = "https://nexustoons.com") {
+        self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
 
@@ -29,8 +31,11 @@ public final class NexusToonsSource: MangaSource {
 
     private func list(_ url: String) async throws -> SourceMangaPage {
         guard let json = try await http.json(url, headers: headers) as? [String: Any] else { return .empty }
-        let items: [SourceMangaItem] = json.array("data").compactMap { item in
+        let rawItems = json.array("data")
+        let items: [SourceMangaItem] = rawItems.compactMap { item in
             guard let slug = item.string("slug"), let title = item.string("title") else { return nil }
+            let genres = Self.genres(item)
+            guard !ContentFilter.isAdult(genres: genres) else { return nil }
             return SourceMangaItem(
                 sourceId: id,
                 remoteUrl: slug,
@@ -39,7 +44,7 @@ public final class NexusToonsSource: MangaSource {
                 status: item.string("status"),
                 languages: [language],
                 altTitles: Self.alternativeTitles(item["alternativeTitles"]),
-                genres: Self.genres(item),
+                genres: genres,
                 hasFullMetadata: true,
                 latestChapterName: Self.latestChapterName(item),
                 latestChapterDate: item.string("lastChapterAt").flatMap(DateParsing.iso)
@@ -47,7 +52,7 @@ public final class NexusToonsSource: MangaSource {
         }
         let page = json.int("page") ?? 1
         let pages = json.int("pages") ?? page
-        return SourceMangaPage(items: items, hasNextPage: page < pages && !items.isEmpty)
+        return SourceMangaPage(items: items, hasNextPage: page < pages && !rawItems.isEmpty)
     }
 
     /// A listagem traz os últimos capítulos (`chapters`): o mais novo é o de maior número.

@@ -2,7 +2,7 @@ import Foundation
 import CommonCrypto
 import CryptoKit
 
-/// Port do tema Madara (WordPress) do Keiyoushi — lib-multisrc/madara.
+/// Motor para o tema Madara (WordPress).
 public final class MadaraSource: ThemeSource, MangaSource {
     private var mangaSubString: String { config.mangaSubString ?? "manga" }
     private var pageSize: Int { config.pageSize ?? 25 }
@@ -99,6 +99,9 @@ public final class MadaraSource: ThemeSource, MangaSource {
             let title = link.text
             guard !title.isEmpty else { return nil }
             var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.imageURL)
+            if card.first(".//span[\(cls("adult"))] | .//*[\(cls("manga-title-badges"))][contains(translate(., 'ADULT', 'adult'), 'adult') or contains(., '18')]") != nil {
+                result.genres = ["18+"]
+            }
             // O card traz os dois últimos capítulos; o primeiro é o mais novo
             if let latest = card.first(".//div[\(cls("chapter-item"))]") {
                 result.latestChapterName = latest.first(".//span[\(cls("chapter"))]//a | .//a")?.text.nilIfEmpty
@@ -149,7 +152,7 @@ public final class MadaraSource: ThemeSource, MangaSource {
             let paragraphs = node.select(".//p").map(\.text).filter { !$0.isEmpty }
             return paragraphs.isEmpty ? node.text : paragraphs.joined(separator: "\n\n")
         }
-        let genres = doc.select("//div[\(cls("genres-content"))]/a").map(\.text).filter { !$0.isEmpty }
+        let genres = doc.select("//div[\(cls("genres-content"))]/a | //div[\(cls("tags-content"))]/a").map(\.text).filter { !$0.isEmpty }
         let statusText = infoValue(doc, headings: ["status", "estado"])
             ?? doc.select("//div[\(cls("post-status"))]//div[\(cls("summary-content"))]").last?.text
         let altText = infoValue(doc, headings: ["alt", "alternativ", "nome"])
@@ -159,7 +162,7 @@ public final class MadaraSource: ThemeSource, MangaSource {
 
         // Selo "18+" do próprio tema conta como tag adulta
         var allGenres = genres
-        if doc.first("//div[\(cls("post-title"))]//span[\(cls("manga-title-badges"))][\(cls("adult"))]") != nil {
+        if doc.first("//div[\(cls("post-title"))]//span[\(cls("manga-title-badges"))][\(cls("adult"))] | //div[\(cls("post-title"))]//span[\(cls("adult"))] | //div[\(cls("post-title"))]//span[normalize-space(.)='18+' or normalize-space(.)='+18']") != nil {
             allGenres.append("18+")
         }
         return SourceMangaDetail(

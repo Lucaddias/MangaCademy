@@ -81,7 +81,7 @@ struct ScanlatorFilterSheet: View {
                     Picker("Fonte preferida", selection: diagnosticBinding($preferredSourceId, "detail_sheets_preferred_source_id")) {
                         Text("Automática (a mais completa)").tag(String?.none)
                         ForEach(sourceIds, id: \.self) { id in
-                            Text(SourceManager.shared.sourceName(id: id)).tag(String?.some(id))
+                            Text(SourceRouter.shared.sourceName(id: id)).tag(String?.some(id))
                         }
                     }
                     .diagnosticControl("detail_sheets_preferred_source_id")
@@ -91,7 +91,7 @@ struct ScanlatorFilterSheet: View {
                 if sourceIds.count > 1 {
                     Section("Fontes") {
                         ForEach(sourceIds, id: \.self) { id in
-                            toggle(SourceManager.shared.sourceName(id: id), key: ScanlatorFilter.sourceKey(id))
+                            toggle(SourceRouter.shared.sourceName(id: id), key: ScanlatorFilter.sourceKey(id))
                         }
                     }
                 }
@@ -141,7 +141,7 @@ struct ManageSourcesSheet: View {
                 Section {
                     ForEach(model.work.refs) { ref in
                         HStack(spacing: 12) {
-                            AsyncMangaCover(urlString: ref.coverUrl, cornerRadius: 4, referer: SourceManager.shared.getSource(id: ref.sourceId)?.imageReferer)
+                            AsyncMangaCover(urlString: ref.coverUrl, cornerRadius: 4, referer: SourceRouter.shared.getSource(id: ref.sourceId)?.imageReferer)
                                 .frame(width: 36, height: 54)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ref.sourceName).font(.subheadline.bold())
@@ -216,7 +216,7 @@ private struct AttachSourceView: View {
     @State private var filter = ""
 
     private var sources: [MangaSource] {
-        let all = SourceManager.shared.sources.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let all = SourceRouter.shared.sources.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return filter.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(filter) }
     }
 
@@ -422,8 +422,6 @@ struct SearchResultsView: View {
     /// Busca por tag: obras populares que têm a tag (e as outras que o usuário marcar).
     var isTag = false
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @State private var feed = CatalogFeed()
     @State private var diagnosticSearch = DiagnosticSearch()
 
@@ -479,8 +477,6 @@ struct SearchResultsView: View {
             if isTag { feed.setTagFilter([GenreTags.key(for: query)]) }
             reload()
         }
-        .onChange(of: showNsfw) { _, _ in reload() }
-        .onChange(of: blockAdult) { _, _ in reload() }
         .onAppear { diagnosticSearch.reappear() }
         .onDisappear { diagnosticSearch.leave() }
         .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
@@ -496,7 +492,7 @@ struct SearchResultsView: View {
     private func reload() {
         diagnosticSearch.start(screen: "search_results", search: !isTag)
         Self.configureSafety(feed, context: modelContext)
-        feed.reset(filter: .all, mode: isTag ? .popular : .search(query), includeNsfw: showNsfw)
+        feed.reset(filter: .all, mode: isTag ? .popular : .search(query))
     }
 
     static func configureSafety(_ feed: CatalogFeed, context: ModelContext) {

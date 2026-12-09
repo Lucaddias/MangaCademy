@@ -35,7 +35,7 @@ public struct UnifiedWork: Identifiable, Hashable, Sendable {
     /// ou ela só existe em fontes +18, que não marcam as obras (lá tudo é adulto).
     public var isAdult: Bool { hasAdultTag || onlyAdultSources }
     private var hasAdultTag = false
-    /// Todas as fontes da obra são marcadas +18 no índice Keiyoushi.
+    /// Todas as fontes da obra são marcadas +18 no catálogo.
     public private(set) var onlyAdultSources = false
     /// Capítulo mais novo entre as fontes (quando a listagem informa), para "Recentes".
     public private(set) var latestChapterName: String?
@@ -186,7 +186,7 @@ extension UnifiedWork {
         if refs.isEmpty {
             refs = [WorkSourceRef(
                 sourceId: manga.sourceId,
-                sourceName: SourceManager.shared.sourceName(id: manga.sourceId),
+                sourceName: SourceRouter.shared.sourceName(id: manga.sourceId),
                 remoteUrl: manga.remoteUrl,
                 title: manga.title,
                 coverUrl: manga.coverUrl,
@@ -209,7 +209,7 @@ extension UnifiedWork {
         guard !sourceId.isEmpty, !remoteUrl.isEmpty else { return nil }
         self.init(ref: WorkSourceRef(
             sourceId: sourceId,
-            sourceName: SourceManager.shared.sourceName(id: sourceId),
+            sourceName: SourceRouter.shared.sourceName(id: sourceId),
             remoteUrl: remoteUrl,
             title: title,
             coverUrl: coverUrl,

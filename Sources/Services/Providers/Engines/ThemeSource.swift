@@ -1,15 +1,15 @@
 import Foundation
 
-/// Base comum dos motores que reimplementam os temas multisrc do Keiyoushi.
+/// Base comum dos motores multi-site do catálogo próprio.
 public class ThemeSource {
     public let id: String
     public let name: String
     public let language: String
     public let baseUrl: String
-    public let config: KeiyoushiEngineConfig
+    public let config: SourceEngineConfig
     let http = HTTPClient.shared
 
-    public init(id: String, name: String, language: String, baseUrl: String, config: KeiyoushiEngineConfig) {
+    public init(id: String, name: String, language: String, baseUrl: String, config: SourceEngineConfig) {
         self.id = id
         self.name = name
         self.language = language

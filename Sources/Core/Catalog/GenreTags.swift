@@ -158,6 +158,7 @@ public enum GenreTags {
         for tags in tagLists {
             var seen = Set<String>()
             for tag in tags {
+                guard !ContentFilter.isAdultTag(tag) else { continue }
                 let key = key(for: tag)
                 guard key != "~", seen.insert(key).inserted else { continue }
                 totals[key, default: 0] += 1

@@ -1,12 +1,12 @@
 import Foundation
 
-/// Port da extensão MangaBall — src/all/mangaball (API JSON em /api/v1). O site tem um catálogo
-/// só; cada idioma do Keiyoushi vira uma fonte que lista as obras traduzidas nele e mostra só os
+/// Motor MangaBall (API JSON em /api/v1). O site tem um catálogo
+/// só; cada idioma do catálogo vira uma fonte que lista as obras traduzidas nele e mostra só os
 /// capítulos desse idioma.
 public final class MangaBallSource: ThemeSource, MangaSource {
     private static let coverBase = "https://bulbasaur.poke-black-and-white.net/covers/"
 
-    /// Códigos de idioma do site para cada idioma do Keiyoushi (alguns têm variantes regionais).
+    /// Códigos de idioma do site para cada idioma normalizado (alguns têm variantes regionais).
     private static let siteLanguages: [String: [String]] = [
         "ca": ["ca", "ca-ad", "ca-es", "ca-fr", "ca-it", "ca-pt"],
         "es": ["es", "es-ar", "es-mx", "es-es", "es-la", "es-419"],
@@ -38,17 +38,19 @@ public final class MangaBallSource: ThemeSource, MangaSource {
     }
 
     private func searchPage(page: Int, params: String) async throws -> SourceMangaPage {
-        let adult = Preferences.blockAdultTags ? "no_18" : "all"
         let languages = HTTPClient.queryEncode(siteLanguages.joined(separator: ","))
-        let urlString = "\(baseUrl)/api/v1/title/search-advanced?page=\(page)&limit=24&tag_mode=AND&adult_mode=\(adult)&lang=\(languages)\(params)"
+        let urlString = "\(baseUrl)/api/v1/title/search-advanced?page=\(page)&limit=24&tag_mode=AND&adult_mode=no_18&lang=\(languages)\(params)"
         guard let root = try await http.json(urlString) as? [String: Any] else { return .empty }
         let pagination = root.dict("pagination") ?? [:]
         let items: [SourceMangaItem] = root.array("data").compactMap { title in
-            guard let detail = makeDetail(title) else { return nil }
+            guard (title["is18plus"] as? Bool) != true,
+                  let detail = makeDetail(title),
+                  !ContentFilter.isAdult(genres: detail.genres) else { return nil }
             var result = item(remoteUrl: detail.remoteUrl, title: detail.title, cover: detail.coverUrl)
             result.genres = detail.genres
             result.altTitles = detail.altTitles
             result.hasFullMetadata = true
+            result.isConfirmedNonAdult = (title["is18plus"] as? Bool) == false
             // Capítulo mais novo no idioma da fonte
             if let newest = title.array("recent_chapters").first(where: { siteLanguages.contains($0.string("lang") ?? "") }) {
                 result.latestChapterName = newest.int("number").map { "Cap. \($0)" } ?? newest.string("name")?.nilIfEmpty

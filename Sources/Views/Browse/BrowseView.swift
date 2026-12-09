@@ -1,13 +1,11 @@
 import SwiftUI
 import SwiftData
 
-/// Catálogo unificado de todas as fontes Keiyoushi com motor iOS, em todos os idiomas, ou de uma fonte só
+/// Catálogo unificado de todas as fontes integradas no aplicativo, em todos os idiomas, ou de uma fonte só
 /// (menu do título). O idioma preferido (Ajustes) só decide a ordem dos selos de idioma.
 public struct BrowseView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
 
     @AppStorage(Preferences.Key.catalogSource) private var sourceId = ""
 
@@ -74,8 +72,6 @@ public struct BrowseView: View {
             .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
             .onChange(of: model.sort) { _, _ in reload() }
             .onChange(of: sourceId) { _, _ in reload() }
-            .onChange(of: showNsfw) { _, _ in reload() }
-            .onChange(of: blockAdult) { _, _ in reload() }
             .task {
                 if model.feed.totalSources == 0 { reload() }
             }
@@ -109,11 +105,11 @@ public struct BrowseView: View {
     }
 
     private var selectedSource: MangaSource? {
-        model.selectedSource(id: sourceId, includeNsfw: showNsfw)
+        model.selectedSource(id: sourceId)
     }
 
     private var quickSources: [MangaSource] {
-        model.quickSources(selected: selectedSource, featuredID: CatalogSourcePicker.featuredId, includeNsfw: showNsfw)
+        model.quickSources(selected: selectedSource, featuredIDs: CatalogSourcePicker.featuredIds)
     }
 
     private var sourceMenu: some View {
@@ -356,6 +352,6 @@ public struct BrowseView: View {
 
     private func reload() {
         diagnosticSearch.start(screen: "browse", search: model.activeQuery != nil)
-        model.reload(sourceId: selectedSource?.id, includeNsfw: showNsfw, context: modelContext)
+        model.reload(sourceId: selectedSource?.id, context: modelContext)
     }
 }

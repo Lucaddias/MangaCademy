@@ -1,16 +1,18 @@
 import Foundation
 
-/// Weeb Central (extensão en.weebcentral do Keiyoushi) — HTML gerado com HTMX.
+/// Weeb Central — fonte nativa com HTML gerado via HTMX.
 public final class WeebCentralSource: MangaSource {
     public let id: String = "weebcentral"
     public let name: String = "Weeb Central"
     public let language: String = "en"
-    public let baseUrl: String = "https://weebcentral.com"
+    public let baseUrl: String
 
     private let pageSize = 32
     private let http = HTTPClient.shared
 
-    public init() {}
+    public init(baseUrl: String = "https://weebcentral.com") {
+        self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
 
@@ -30,7 +32,7 @@ public final class WeebCentralSource: MangaSource {
 
     private func list(page: Int, sort: String, text: String?) async throws -> SourceMangaPage {
         var url = "\(baseUrl)/search/data?limit=\(pageSize)&offset=\((page - 1) * pageSize)"
-            + "&sort=\(HTTPClient.queryEncode(sort))&order=Descending&official=Any&anime=Any&adult=Any"
+            + "&sort=\(HTTPClient.queryEncode(sort))&order=Descending&official=Any&anime=Any&adult=False"
             + "&display_mode=\(HTTPClient.queryEncode("Full Display"))"
         if let text, !text.isEmpty { url += "&text=\(HTTPClient.queryEncode(text))" }
         let doc = try await http.html(url, headers: headers)

@@ -47,14 +47,14 @@ final class WorkDetailViewModel {
     var isLoading: Bool { pendingSources > 0 }
 
     var chapters: [SourceChapterItem] {
-        guard let selectedLanguage else { return [] }
+        guard !isAdult, let selectedLanguage else { return [] }
         return chaptersByLanguage[selectedLanguage] ?? []
     }
 
     var displayTitle: String { work.title }
     var coverUrl: String? { work.coverUrl ?? detail?.coverUrl }
     var coverReferer: String? {
-        work.coverSourceId.flatMap { SourceManager.shared.getSource(id: $0)?.imageReferer }
+        work.coverSourceId.flatMap { SourceRouter.shared.getSource(id: $0)?.imageReferer }
     }
 
     /// Scans de todos os capítulos (de todos os idiomas), em ordem alfabética.
@@ -88,7 +88,7 @@ final class WorkDetailViewModel {
         for record in records where record.mangaId == mangaId && record.dateFetch != nil {
             let raw = ChapterStore.item(from: record)
             guard let ref = matchingRef(for: raw) else { continue }
-            let sourceLang = SourceManager.shared.getSource(id: ref.sourceId)?.language
+            let sourceLang = SourceRouter.shared.getSource(id: ref.sourceId)?.language
                 ?? (ref.languages.count == 1 ? ref.languages[0] : "all")
             if let normalized = WorkLoadState.normalize([raw], ref: ref, sourceLanguage: sourceLang).first {
                 snapshot.append(normalized)
@@ -159,11 +159,11 @@ final class WorkDetailViewModel {
         failures = state.failures
         blockedRefs = state.blockedRefs
         remoteChapters = state.chapters
+        isAdult = isAdult || state.isAdult
         regroup()
 
         if let merged = state.mergedDetail(filter: filter) {
             detail = merged
-            isAdult = state.isAdult
         }
     }
 

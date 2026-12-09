@@ -168,7 +168,7 @@ final class BackupSettings {
 @MainActor
 enum BackupManager {
     /// Preferências que vão no backup (as do app; nada do sistema).
-    static let preferencePrefixes = ["reader_", "library_", "update_", "chapter_", "download_", "catalog_", "show_nsfw", "block_adult", "incognito", "security_", "appearance_", "disabled_", "pinned_sources", "default_reader", "track_"]
+    static let preferencePrefixes = ["reader_", "library_", "update_", "chapter_", "download_", "catalog_", "incognito", "security_", "appearance_", "disabled_", "pinned_sources", "default_reader", "track_"]
 
     static var backupsDirectory: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -339,7 +339,7 @@ enum BackupManager {
                 context.insert(manga)
                 summary.added += 1
             }
-            if SourceManager.shared.getSource(id: item.sourceId) == nil { summary.unavailableSources.insert(item.sourceId) }
+            if SourceRouter.shared.getSource(id: item.sourceId) == nil { summary.unavailableSources.insert(item.sourceId) }
             summary.chapters += mergeChapters(item.chapters, into: manga, context: context)
             ChapterStore.refreshUnreadCount(manga: manga, context: context)
             ChapterStore.refreshStats(manga: manga, records: ChapterStore.records(mangaId: manga.id, context: context))
@@ -438,7 +438,7 @@ enum BackupManager {
         var lines = ["Título,Autor,Artista,Fontes,Status,Não lidos"]
         for manga in mangas {
             let sources = UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.sourceName)
-            let names = sources.isEmpty ? [SourceManager.shared.sourceName(id: manga.sourceId)] : sources
+            let names = sources.isEmpty ? [SourceRouter.shared.sourceName(id: manga.sourceId)] : sources
             lines.append([
                 field(manga.title), field(manga.author), field(manga.artist), field(names.joined(separator: "; ")),
                 field(statuses.indices.contains(manga.status) ? statuses[manga.status] : statuses[0]), "\(manga.unreadCount)",
@@ -451,7 +451,7 @@ enum BackupManager {
 // MARK: - Backup do Mihon (.tachibk)
 
 /// Lê o `.tachibk` do Mihon/Tachiyomi: protobuf (kotlinx.serialization) comprimido com gzip.
-/// Os IDs de fonte do Mihon são os mesmos do índice Keiyoushi (`ky-<id>`).
+/// Os IDs numéricos de fonte do Mihon são mapeados para o catálogo próprio (`ky-<id>` ou fonte nativa).
 enum MihonBackupImporter {
     struct Manga {
         var source: Int64 = 0
@@ -663,7 +663,7 @@ enum MihonBackupImporter {
 
         for manga in backup.mangas {
             let (sourceId, mangaUrl) = mapSource(manga.source, url: manga.url, name: backup.sourceNames[manga.source])
-            let language = SourceManager.shared.getSource(id: sourceId).map { $0.language == "all" ? nil : $0.language } ?? nil
+            let language = SourceRouter.shared.getSource(id: sourceId).map { $0.language == "all" ? nil : $0.language } ?? nil
             let mangaId = "\(sourceId):\(mangaUrl)"
             let chapters = manga.chapters.map { chapter -> AppBackup.BackupChapter in
                 let url = sourceId == "mangadex" ? mangaDexId(chapter.url) : chapter.url
@@ -678,7 +678,7 @@ enum MihonBackupImporter {
                 )
             }
             let ref = WorkSourceRef(
-                sourceId: sourceId, sourceName: backup.sourceNames[manga.source] ?? SourceManager.shared.sourceName(id: sourceId),
+                sourceId: sourceId, sourceName: backup.sourceNames[manga.source] ?? SourceRouter.shared.sourceName(id: sourceId),
                 remoteUrl: mangaUrl, title: manga.title, coverUrl: manga.thumbnailUrl, languages: language.map { [$0] } ?? []
             )
             result.mangas.append(AppBackup.BackupManga(
@@ -718,13 +718,20 @@ enum MihonBackupImporter {
         SchemaV3.Chapter.storageId(mangaId: mangaId, sourceId: sourceId, remoteUrl: url)
     }
 
-    /// Fonte do app para um id do Mihon. MangaDex tem um id por idioma no Mihon e um só aqui.
+    /// Fonte do app para um id do Mihon. MangaDex e outras fontes nativas usam seus próprios identificadores.
     @MainActor
     static func mapSource(_ id: Int64, url: String, name: String?) -> (String, String) {
-        let keiyoushi = "ky-\(id)"
-        if SourceManager.shared.getSource(id: keiyoushi) != nil { return (keiyoushi, url) }
-        if name?.localizedCaseInsensitiveContains("mangadex") == true { return ("mangadex", mangaDexId(url)) }
-        return (keiyoushi, url)
+        if let resolved = SourceRouter.shared.resolveLegacySourceId("\(id)", name: name) {
+            switch resolved {
+            case "mangadex":
+                return ("mangadex", mangaDexId(url))
+            case "asurascans":
+                return ("asurascans", AsuraScansSource.normalizeSlug(url))
+            default:
+                return (resolved, url)
+            }
+        }
+        return ("ky-\(id)", url)
     }
 
     /// "/manga/<uuid>" ou "/chapter/<uuid>" → "<uuid>".

@@ -270,7 +270,7 @@ final class DownloadManager {
     }
 
     private func download(_ task: DownloadTask) async throws {
-        guard let source = SourceManager.shared.getSource(id: task.sourceId) else { throw ChapterPageProvider.Failure.sourceUnavailable }
+        guard let source = SourceRouter.shared.getSource(id: task.sourceId) else { throw ChapterPageProvider.Failure.sourceUnavailable }
         let chapter = task.chapter
         let pages = try await source.fetchPages(chapterRemoteUrl: chapter.remoteUrl, mangaRemoteUrl: chapter.mangaRemoteUrl)
         guard !pages.isEmpty else { throw ChapterPageProvider.Failure.empty(source.name) }

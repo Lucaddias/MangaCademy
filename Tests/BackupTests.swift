@@ -131,4 +131,22 @@ struct BackupTests {
         #expect(summary.added == 1)
         #expect(ChapterStore.records(mangaId: item.id, context: context).count == 2)
     }
+
+    @Test func mapsLegacyAsuraAndNexusSourceIdsToNativeSources() {
+        let asura = MihonBackupImporter.mapSource(
+            6_247_824_327_199_706_550,
+            url: "/comics/surviving-the-game-as-a-barbarian-c3ec229b",
+            name: "Asura Scans"
+        )
+        #expect(asura.0 == "asurascans")
+        #expect(asura.1 == "surviving-the-game-as-a-barbarian")
+
+        let nexus = MihonBackupImporter.mapSource(
+            5_304_928_452_449_566_995,
+            url: "rei-dos-saqueadores",
+            name: "Nexus Toons"
+        )
+        #expect(nexus.0 == "nexustoons")
+        #expect(nexus.1 == "rei-dos-saqueadores")
+    }
 }
