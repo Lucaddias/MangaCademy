@@ -116,6 +116,10 @@ def probe_for(engine, source):
         return Probe("https://api.mghcdn.com/graphql", method="POST", body=json.dumps({"query": gql}).encode(),
                      headers={"Content-Type": "application/json", "Origin": base, "Referer": base + "/"},
                      json_items=lambda j: (j.get("data") or {}).get("search", {}).get("rows") if "data" in j else None)
+    if kind == "asurascans":
+        return Probe("https://api.asurascans.com/api/series?sort=popular&order=desc&limit=5&offset=0",
+                     headers={"Origin": "https://asurascans.com", "Referer": "https://asurascans.com/"},
+                     json_items=lambda j: j.get("data"))
     if kind == "weebcentral":
         return Probe(f"{base}/search/data?limit=5&offset=0&sort=Popularity&order=Descending&official=Any&anime=Any&adult=False&display_mode=Full%20Display",
                      headers={"Referer": base + "/"},

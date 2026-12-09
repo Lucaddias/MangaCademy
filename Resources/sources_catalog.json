@@ -17,6 +17,20 @@
       ]
     },
     {
+      "id": "asurascans",
+      "name": "Asura Scans",
+      "lang": "en",
+      "baseUrl": "https://asurascans.com/comics",
+      "tier": "native",
+      "contentWarning": "SAFE",
+      "engine": {
+        "type": "asurascans"
+      },
+      "legacyIds": [
+        "6247824327199706550"
+      ]
+    },
+    {
       "id": "mangadex",
       "name": "MangaDex",
       "lang": "all",

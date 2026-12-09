@@ -669,6 +669,8 @@ public final class SourceRouter {
         switch engine.type {
         case "nexustoons":
             return NexusToonsSource(baseUrl: cleanBase)
+        case "asurascans":
+            return AsuraScansSource(baseUrl: cleanBase)
         case "mangadex":
             return MangaDexSource()
         case "comick":
@@ -813,6 +815,9 @@ public final class SourceRouter {
 
         guard let name = name?.trimmed, !name.isEmpty else { return nil }
         if name.localizedCaseInsensitiveContains("mangadex") { return "mangadex" }
+        if name.localizedCaseInsensitiveContains("asura scans") || name.localizedCaseInsensitiveContains("asurascans") {
+            return "asurascans"
+        }
         if name.localizedCaseInsensitiveContains("nexus toons") || name.localizedCaseInsensitiveContains("nexustoons") {
             return "nexustoons"
         }

@@ -93,7 +93,7 @@ struct SourcesListView: View {
 /// Fonte do catálogo do Explorar: todas, fontes nativas em destaque, as fixadas e o resto por idioma.
 struct CatalogSourcePicker: View {
     /// Fontes em destaque: primeiras da lista e do menu do título.
-    static let featuredIds = ["nexustoons"]
+    static let featuredIds = ["nexustoons", "asurascans"]
 
     /// Id da fonte escolhida; vazio = todas.
     @Binding var selection: String

@@ -725,6 +725,8 @@ enum MihonBackupImporter {
             switch resolved {
             case "mangadex":
                 return ("mangadex", mangaDexId(url))
+            case "asurascans":
+                return ("asurascans", AsuraScansSource.normalizeSlug(url))
             default:
                 return (resolved, url)
             }

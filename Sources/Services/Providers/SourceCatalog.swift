@@ -200,6 +200,16 @@ public enum SourceCatalogLoader {
             legacyIds: ["5304928452449566995"]
         ),
         SourceDefinition(
+            id: "asurascans",
+            name: "Asura Scans",
+            lang: "en",
+            baseUrl: "https://asurascans.com/comics",
+            tier: .native,
+            contentWarning: "SAFE",
+            engine: SourceEngineConfig(type: "asurascans"),
+            legacyIds: ["6247824327199706550"]
+        ),
+        SourceDefinition(
             id: "mangadex",
             name: "MangaDex",
             lang: "all",
