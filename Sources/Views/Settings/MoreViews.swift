@@ -46,6 +46,7 @@ struct StatsView: View {
         .themedList()
         .navigationTitle("Estatísticas")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .task { stats = compute() }
         .diagnosticScreen("reading_statistics")
     }
@@ -121,6 +122,7 @@ struct SecurityAppearanceView: View {
         .themedList()
         .navigationTitle("Aparência e segurança")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .diagnosticScreen("security_appearance")
     }
 }
@@ -159,6 +161,7 @@ struct DataCleanupView: View {
         .themedList()
         .navigationTitle("Dados")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .alert("Dados", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { OperationalDiagnostics.shared.activate("data_acknowledge") }
         } message: {

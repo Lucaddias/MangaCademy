@@ -52,6 +52,10 @@ public struct LibraryView: View {
         favoriteMangas.filter { selection.contains($0.id) }
     }
 
+    private var hasSelectedWorks: Bool {
+        isSelecting && !selectedMangas.isEmpty
+    }
+
     private func openReader(for manga: Manga) {
         let operation = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "library")
         readingTarget = model.readingTarget(for: manga, context: modelContext)
@@ -68,19 +72,20 @@ public struct LibraryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.canvas)
             .floatingHeader { header }
-            .navigationTitle(isSelecting ? "\(selection.count) selecionadas" : "Biblioteca")
+            .navigationTitle(isSelecting ? "\(selectedMangas.count) selecionadas" : "Biblioteca")
             .navigationDestination(for: UnifiedWork.self) { work in
                 MangaDetailView(work: work)
             }
             .searchable(text: $model.searchText, prompt: "Título, autor:, genero:, src:")
             .toolbar { toolbar }
+            .tabBarVisibility(hasSelectedWorks ? .hidden : .automatic)
             .sheet(isPresented: $showSettings) {
                 LibrarySettingsSheet(settings: model.settings, tags: GenreTags.counts(favoriteMangas.map(\.genres)))
             }
             .sheet(isPresented: Binding(get: { !categoryTargets.isEmpty }, set: { if !$0 { categoryTargets = [] } })) {
                 CategoryPickerSheet(mangas: categoryTargets)
             }
-            .confirmationDialog("Remover \(selection.count) obras da biblioteca?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            .confirmationDialog("Remover \(selectedMangas.count) obras da biblioteca?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remover", role: .destructive) {
                     OperationalDiagnostics.shared.activate("library_confirm_remove")
                     removeSelected()
@@ -94,6 +99,7 @@ public struct LibraryView: View {
             .onChange(of: AppNavigation.shared.pendingMangaId, initial: true) { _, id in
                 guard let id, let manga = favoriteMangas.first(where: { $0.id == id }) else { return }
                 AppNavigation.shared.pendingMangaId = nil
+                endSelection()
                 path = [UnifiedWork(libraryManga: manga)]
             }
             .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.refreshDownloadCounts(favorites: favoriteMangas) }
@@ -221,10 +227,12 @@ public struct LibraryView: View {
             if model.settings.showLanguageBadge { item } else { item.withoutLanguages() }
         }.diagnosticControl("library_work_row")
         .buttonStyle(.plain)
-        .simultaneousGesture(LongPressGesture().onEnded { _ in
+        .highPriorityGesture(LongPressGesture().onEnded { _ in
             if !isSelecting {
-                isSelecting = true
-                selection = [manga.id]
+                withAnimation(.snappy) {
+                    isSelecting = true
+                    selection = [manga.id]
+                }
             }
         })
     }
@@ -245,51 +253,57 @@ public struct LibraryView: View {
                 Menu {
                     Button("Selecionar tudo") {
                         OperationalDiagnostics.shared.activate("library_select_all")
-                        selection = Set(visibleMangas.map(\.id))
+                        withAnimation(.snappy) {
+                            selection = Set(visibleMangas.map(\.id))
+                        }
                     }
                     Button("Inverter seleção") {
                         OperationalDiagnostics.shared.activate("library_invert_selection")
-                        selection = Set(visibleMangas.map(\.id)).subtracting(selection)
+                        withAnimation(.snappy) {
+                            selection = Set(visibleMangas.map(\.id)).subtracting(selection)
+                        }
                     }
                 } label: {
                     Image(systemName: "checklist")
                 }
             }
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    OperationalDiagnostics.shared.activate("library_mark_read")
-                    markSelected(read: true)
-                } label: { Image(systemName: "checkmark.circle") }
-                .diagnosticControl("library_mark_read")
-                    .accessibilityLabel("Marcar como lidas")
-                Spacer()
-                Button {
-                    OperationalDiagnostics.shared.activate("library_mark_unread")
-                    markSelected(read: false)
-                } label: { Image(systemName: "circle") }
-                .diagnosticControl("library_mark_unread")
-                    .accessibilityLabel("Marcar como não lidas")
-                Spacer()
-                Button {
-                    OperationalDiagnostics.shared.activate("library_assign_category")
-                    categoryTargets = selectedMangas
-                } label: { Image(systemName: "folder") }
-                .diagnosticControl("library_assign_category")
-                    .accessibilityLabel("Mudar categoria")
-                Spacer()
-                Button {
-                    OperationalDiagnostics.shared.activate("library_download")
-                    downloadSelected()
-                } label: { Image(systemName: "arrow.down.circle") }
-                .diagnosticControl("library_download")
-                    .accessibilityLabel("Baixar não lidos")
-                Spacer()
-                Button(role: .destructive) {
-                    OperationalDiagnostics.shared.activate("library_prompt_remove")
-                    confirmRemove = true
-                } label: { Image(systemName: "trash") }
-                .diagnosticControl("library_prompt_remove")
-                    .accessibilityLabel("Remover da biblioteca")
+            if hasSelectedWorks {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        OperationalDiagnostics.shared.activate("library_mark_read")
+                        markSelected(read: true)
+                    } label: { Image(systemName: "checkmark.circle") }
+                    .diagnosticControl("library_mark_read")
+                        .accessibilityLabel("Marcar como lidas")
+                    Spacer()
+                    Button {
+                        OperationalDiagnostics.shared.activate("library_mark_unread")
+                        markSelected(read: false)
+                    } label: { Image(systemName: "circle") }
+                    .diagnosticControl("library_mark_unread")
+                        .accessibilityLabel("Marcar como não lidas")
+                    Spacer()
+                    Button {
+                        OperationalDiagnostics.shared.activate("library_assign_category")
+                        categoryTargets = selectedMangas
+                    } label: { Image(systemName: "folder") }
+                    .diagnosticControl("library_assign_category")
+                        .accessibilityLabel("Mudar categoria")
+                    Spacer()
+                    Button {
+                        OperationalDiagnostics.shared.activate("library_download")
+                        downloadSelected()
+                    } label: { Image(systemName: "arrow.down.circle") }
+                    .diagnosticControl("library_download")
+                        .accessibilityLabel("Baixar não lidos")
+                    Spacer()
+                    Button(role: .destructive) {
+                        OperationalDiagnostics.shared.activate("library_prompt_remove")
+                        confirmRemove = true
+                    } label: { Image(systemName: "trash") }
+                    .diagnosticControl("library_prompt_remove")
+                        .accessibilityLabel("Remover da biblioteca")
+                }
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
@@ -342,12 +356,16 @@ public struct LibraryView: View {
     // MARK: - Ações
 
     private func toggleSelection(_ id: String) {
-        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        withAnimation(.snappy) {
+            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        }
     }
 
     private func endSelection() {
-        isSelecting = false
-        selection = []
+        withAnimation(.snappy) {
+            isSelecting = false
+            selection = []
+        }
     }
 
     private func markSelected(read: Bool) {

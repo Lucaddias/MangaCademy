@@ -242,6 +242,7 @@ struct UpcomingView: View {
         }
         .themedList()
         .navigationTitle("Próximos")
+        .hidesTabBar()
         .diagnosticScreen("upcoming")
     }
 }
@@ -267,6 +268,7 @@ struct UpdateErrorsView: View {
         }
         .themedList()
         .navigationTitle("Erros da atualização")
+        .hidesTabBar()
         .toolbar {
             Button("Tentar de novo") {
                 OperationalDiagnostics.shared.activate("updates_retry_errors")
@@ -367,6 +369,7 @@ struct UpdateSettingsView: View {
         }
         .themedList()
         .navigationTitle("Atualizações")
+        .hidesTabBar()
         .task { await refreshNotificationStatus() }
         .diagnosticScreen("update_settings")
     }

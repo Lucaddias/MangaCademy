@@ -270,6 +270,7 @@ struct TrackersSettingsView: View {
         .themedList()
         .navigationTitle("Rastreamento")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .sheet(item: $passwordLogin) { target in
             PasswordLoginView(tracker: target.tracker) { manager.changed() }
         }
