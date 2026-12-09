@@ -118,11 +118,11 @@ struct SourceRouterTests {
 
     @Test func bundledCatalogLoadsAllSourcesAndResolvesLegacyIds() {
         let router = SourceRouter.shared
-        #expect(router.totalSourceCount == 459)
+        #expect(router.totalSourceCount == 460)
         #expect(!router.definitions.contains { $0.isNsfw || $0.contentWarning == "NSFW" })
         #expect(router.definitions.contains { $0.contentWarning == "MIXED" })
 
-        for nativeId in ["nexustoons", "mangadex", "comick", "weebcentral"] {
+        for nativeId in ["nexustoons", "asurascans", "mangadex", "comick", "weebcentral"] {
             #expect(router.getSource(id: nativeId) != nil, "\(nativeId) deve estar registrada")
             #expect(router.definition(for: nativeId)?.tier == .native)
         }
@@ -131,11 +131,14 @@ struct SourceRouterTests {
 
         let englishSources = router.catalogSources(for: .english)
         #expect(englishSources.first?.id == "mangadex")
+        let asuraIdx = englishSources.firstIndex { $0.id == "asurascans" }
         let weebIdx = englishSources.firstIndex { $0.id == "weebcentral" }
         let firstThemeIdx = englishSources.firstIndex { router.definition(for: $0.id)?.tier == .theme }
-        #expect(weebIdx != nil && firstThemeIdx != nil)
+        #expect(asuraIdx != nil && weebIdx != nil && firstThemeIdx != nil)
+        #expect(asuraIdx! < firstThemeIdx!)
         #expect(weebIdx! < firstThemeIdx!)
 
+        #expect(router.resolveLegacySourceId("6247824327199706550", name: "Asura Scans") == "asurascans")
         #expect(router.resolveLegacySourceId("5304928452449566995", name: "Nexus Toons") == "nexustoons")
         #expect(router.resolveLegacySourceId("2131019126180322627", name: "Weeb Central") == "weebcentral")
     }
