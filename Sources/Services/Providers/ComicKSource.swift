@@ -1,6 +1,6 @@
 import Foundation
 
-/// ComicK (extensão all.comicklive do Keiyoushi). Uma fonte com capítulos em vários idiomas.
+/// ComicK — fonte nativa multi-idioma com capítulos em vários idiomas.
 public final class ComicKSource: LanguageScopedSource {
     public let id: String = "comick"
     public let name: String = "ComicK"
@@ -9,21 +9,19 @@ public final class ComicKSource: LanguageScopedSource {
 
     private let http = HTTPClient.shared
     private let languageFilter: LanguageFilter
-    private let includeNsfw: Bool
     /// Cursores de paginação (a API usa `next_cursor` em vez de número de página).
     private var cursors: [String: String] = [:]
     private let lock = NSLock()
 
-    public init(baseUrl: String = "https://comick.live", languageFilter: LanguageFilter = .all, includeNsfw: Bool = false) {
+    public init(baseUrl: String = "https://comick.live", languageFilter: LanguageFilter = .all) {
         self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
         self.languageFilter = languageFilter
-        self.includeNsfw = includeNsfw
     }
 
     /// O catálogo do ComicK não filtra por idioma; a maioria das obras tem capítulos em inglês,
     /// então ele participa de "Inglês" e "Todos", mas não de "Português".
-    public func scoped(to filter: LanguageFilter, includeNsfw: Bool) -> MangaSource? {
-        filter == .portuguese ? nil : ComicKSource(baseUrl: baseUrl, languageFilter: filter, includeNsfw: includeNsfw)
+    public func scoped(to filter: LanguageFilter) -> MangaSource? {
+        filter == .portuguese ? nil : ComicKSource(baseUrl: baseUrl, languageFilter: filter)
     }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }

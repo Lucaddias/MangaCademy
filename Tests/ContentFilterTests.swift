@@ -37,8 +37,8 @@ struct ContentFilterTests {
     }
 
     @Test func mixedSourceWithAdultNameCountsAsNsfw() {
-        let mixed = KeiyoushiExtensionItem(name: "Manhwa18TX", pkg: "x", version: "1", iconUrl: "", contentWarning: "MIXED", engine: nil, sources: [])
-        let safe = KeiyoushiExtensionItem(name: "Manga18 Scan", pkg: "y", version: "1", iconUrl: "", contentWarning: "SAFE", engine: nil, sources: [])
+        let mixed = SourceDefinition(id: "x", name: "Manhwa18TX", lang: "en", baseUrl: "https://example.com", tier: .theme, contentWarning: "MIXED", engine: SourceEngineConfig(type: "madara"))
+        let safe = SourceDefinition(id: "y", name: "Manga18 Scan", lang: "en", baseUrl: "https://example.com", tier: .theme, contentWarning: "SAFE", engine: SourceEngineConfig(type: "madara"))
         #expect(mixed.isNsfw)
         #expect(!safe.isNsfw)
     }
@@ -68,7 +68,7 @@ struct ContentFilterTests {
     }
 
     @Test func mangaBallMarksEighteenPlusTitles() {
-        let source = MangaBallSource(id: "b", name: "Manga Ball", language: "en", baseUrl: "https://mangaball.com", config: KeiyoushiEngineConfig(type: "mangaball"))
+        let source = MangaBallSource(id: "b", name: "Manga Ball", language: "en", baseUrl: "https://mangaball.com", config: SourceEngineConfig(type: "mangaball"))
         let adult = source.makeDetail(["id": "1", "name": "Obra", "tags": [["name": "Drama"]], "is18plus": true])
         let regular = source.makeDetail(["id": "2", "name": "Outra", "tags": [["name": "Drama"]], "is18plus": false])
         #expect(ContentFilter.isAdult(genres: adult?.genres ?? []))

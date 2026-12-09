@@ -1,16 +1,18 @@
 import Foundation
 
-/// Weeb Central (extensão en.weebcentral do Keiyoushi) — HTML gerado com HTMX.
+/// Weeb Central — fonte nativa com HTML gerado via HTMX.
 public final class WeebCentralSource: MangaSource {
     public let id: String = "weebcentral"
     public let name: String = "Weeb Central"
     public let language: String = "en"
-    public let baseUrl: String = "https://weebcentral.com"
+    public let baseUrl: String
 
     private let pageSize = 32
     private let http = HTTPClient.shared
 
-    public init() {}
+    public init(baseUrl: String = "https://weebcentral.com") {
+        self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
 

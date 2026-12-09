@@ -2,7 +2,7 @@ import Foundation
 import libxml2
 
 /// Parser HTML tolerante (libxml2 do próprio iOS) com consultas XPath.
-/// Substitui o Jsoup usado pelas extensões Kotlin do Keiyoushi.
+/// Substitui o Jsoup nos motores que fazem parsing HTML.
 public final class HTMLDocument {
     fileprivate let doc: htmlDocPtr
     public let url: URL?

@@ -389,7 +389,7 @@ final class LibraryUpdater {
                    !snapshot.work.refs.contains(where: { $0.id == snapshot.id }) {
                     snapshot.work.refs.append(WorkSourceRef(
                         sourceId: manga.sourceId,
-                        sourceName: SourceManager.shared.sourceName(id: manga.sourceId),
+                        sourceName: SourceRouter.shared.sourceName(id: manga.sourceId),
                         remoteUrl: manga.remoteUrl,
                         title: manga.title,
                         coverUrl: manga.coverUrl,

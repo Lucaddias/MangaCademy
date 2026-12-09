@@ -20,7 +20,7 @@ enum ChapterPageProvider {
         if let local = DownloadStore.shared.downloadedPages(for: chapter, mangaId: mangaId), !local.isEmpty {
             return local
         }
-        guard let source = SourceManager.shared.getSource(id: chapter.sourceId) else { throw Failure.sourceUnavailable }
+        guard let source = SourceRouter.shared.getSource(id: chapter.sourceId) else { throw Failure.sourceUnavailable }
         let pages = try await source.fetchPages(chapterRemoteUrl: chapter.remoteUrl, mangaRemoteUrl: chapter.mangaRemoteUrl)
         guard !pages.isEmpty else { throw Failure.empty(source.name) }
         cache(pages, of: chapter)

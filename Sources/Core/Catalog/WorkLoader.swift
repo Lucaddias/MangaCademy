@@ -165,7 +165,7 @@ public final class WorkLoader {
     ) -> [WorkSourceRef] {
         func effectiveLanguages(_ ref: WorkSourceRef) -> [String] {
             if !ref.languages.isEmpty { return ref.languages }
-            if let sourceLang = SourceManager.shared.getSource(id: ref.sourceId)?.language {
+            if let sourceLang = SourceRouter.shared.getSource(id: ref.sourceId)?.language {
                 return [sourceLang]
             }
             return ["all"]
@@ -291,7 +291,7 @@ public final class WorkLoader {
     }
 
     private static func fetch(_ ref: WorkSourceRef) async -> SourceOutcome {
-        guard let source = SourceManager.shared.getSource(id: ref.sourceId) else {
+        guard let source = SourceRouter.shared.getSource(id: ref.sourceId) else {
             return SourceOutcome(
                 ref: ref,
                 sourceLanguage: "all",
@@ -332,7 +332,7 @@ public final class WorkLoader {
         titles: [String],
         titleKeys: Set<String>
     ) async -> SourceOutcome {
-        guard let source = SourceManager.shared.getSource(id: sourceId) else {
+        guard let source = SourceRouter.shared.getSource(id: sourceId) else {
             return SourceOutcome(
                 ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
                 altTitles: [], failure: nil, blocked: false

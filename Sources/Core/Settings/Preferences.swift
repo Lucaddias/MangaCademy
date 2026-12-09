@@ -6,8 +6,6 @@ public enum Preferences {
     public enum Key {
         /// Filtro rápido de idioma do catálogo (`LanguageFilter.rawValue`).
         public static let languageFilter = "catalog_language_filter"
-        /// Inclui no catálogo as fontes marcadas como +18 no índice Keiyoushi.
-        public static let showNsfwSources = "show_nsfw_sources"
         /// Leitor abre em modo Webtoon (rolagem contínua) em vez de paginado.
         public static let defaultReaderWebtoon = "default_reader_webtoon"
         /// Botões de volume viram a página no leitor.
@@ -22,7 +20,6 @@ public enum Preferences {
 
     public enum Default {
         public static let languageFilter = LanguageFilter.portuguese
-        public static let showNsfwSources = false
         public static let defaultReaderWebtoon = true
         public static let readerVolumeButtons = true
         public static let readerInvertVolumeButtons = false
@@ -33,9 +30,6 @@ public enum Preferences {
         UserDefaults.standard.string(forKey: Key.languageFilter).flatMap(LanguageFilter.init(rawValue:)) ?? Default.languageFilter
     }
 
-    public static var showNsfwSources: Bool {
-        bool(Key.showNsfwSources, default: Default.showNsfwSources)
-    }
 
     public static var defaultReaderWebtoon: Bool {
         bool(Key.defaultReaderWebtoon, default: Default.defaultReaderWebtoon)
