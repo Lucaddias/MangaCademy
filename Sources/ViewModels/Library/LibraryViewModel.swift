@@ -5,7 +5,6 @@ import SwiftData
 @Observable
 final class LibraryViewModel {
     let settings = LibrarySettings.shared
-    var searchText = ""
     private var downloadCounts: [String: Int] = [:]
 
     /// Abas: "Padrão" (se tiver obras ou não houver categorias) e as categorias criadas.
@@ -71,7 +70,7 @@ final class LibraryViewModel {
         filters.downloaded = DownloadSettings.shared.downloadedOnly ? .include : settings.filterDownloaded
         filters.tracked = settings.filterTracked
         filters.tags = settings.filterTags
-        return LibraryQuery.apply(entries, filters: filters, search: searchText, sort: settings.sort, ascending: settings.ascending, seed: settings.randomSeed)
+        return LibraryQuery.apply(entries, filters: filters, search: "", sort: settings.sort, ascending: settings.ascending, seed: settings.randomSeed)
             .compactMap { byId[$0.id] }
     }
 

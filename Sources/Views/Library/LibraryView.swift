@@ -3,6 +3,7 @@ import SwiftData
 
 public struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }, sort: \.title)
     private var favoriteMangas: [Manga]
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
@@ -52,10 +53,6 @@ public struct LibraryView: View {
         favoriteMangas.filter { selection.contains($0.id) }
     }
 
-    private var hasSelectedWorks: Bool {
-        isSelecting && !selectedMangas.isEmpty
-    }
-
     private func openReader(for manga: Manga) {
         let operation = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "library")
         readingTarget = model.readingTarget(for: manga, context: modelContext)
@@ -66,29 +63,36 @@ public struct LibraryView: View {
     // MARK: - Corpo
 
     public var body: some View {
-        @Bindable var model = model
         NavigationStack(path: $path) {
             content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.canvas)
             .floatingHeader { header }
-            .navigationTitle(isSelecting ? "\(selectedMangas.count) selecionadas" : "Biblioteca")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelecting { selectionBar }
+            }
+            .navigationTitle(selectionTitle)
+            .navigationBarTitleDisplayMode(isSelecting ? .inline : .automatic)
             .navigationDestination(for: UnifiedWork.self) { work in
                 MangaDetailView(work: work)
             }
-            .searchable(text: $model.searchText, prompt: "Título, autor:, genero:, src:")
             .toolbar { toolbar }
-            .tabBarVisibility(hasSelectedWorks ? .hidden : .automatic)
+            .tabBarVisibility(isSelecting ? .hidden : .automatic)
             .sheet(isPresented: $showSettings) {
                 LibrarySettingsSheet(settings: model.settings, tags: GenreTags.counts(favoriteMangas.map(\.genres)))
             }
             .sheet(isPresented: Binding(get: { !categoryTargets.isEmpty }, set: { if !$0 { categoryTargets = [] } })) {
                 CategoryPickerSheet(mangas: categoryTargets)
             }
-            .confirmationDialog("Remover \(selectedMangas.count) obras da biblioteca?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            .confirmationDialog(removalTitle, isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remover", role: .destructive) {
                     OperationalDiagnostics.shared.activate("library_confirm_remove")
                     removeSelected()
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                if DownloadSettings.shared.deleteOnRemoveFromLibrary {
+                    Text("Os downloads dessas obras também serão apagados.")
                 }
             }
             .fullScreenCover(item: $readingTarget) { target in
@@ -105,6 +109,20 @@ public struct LibraryView: View {
             .onReceive(NotificationCenter.default.publisher(for: .downloadsChanged)) { _ in model.refreshDownloadCounts(favorites: favoriteMangas) }
             .diagnosticScreen("library")
         }
+    }
+
+    private var selectionTitle: LocalizedStringKey {
+        guard isSelecting else { return "Biblioteca" }
+        switch selectedMangas.count {
+        case 0: return "Selecione obras"
+        case 1: return "1 obra selecionada"
+        case let count: return "\(count) obras selecionadas"
+        }
+    }
+
+    private var removalTitle: LocalizedStringKey {
+        let count = selectedMangas.count
+        return count == 1 ? "Remover 1 obra da biblioteca?" : "Remover \(count) obras da biblioteca?"
     }
 
     /// Categorias e progresso da atualização, por cima da grade (translúcido, não empurra o conteúdo).
@@ -161,7 +179,7 @@ public struct LibraryView: View {
                 ScrollView {
                     if list.isEmpty {
                         ContentUnavailableView(
-                            model.settings.hasActiveFilter || !model.searchText.isEmpty ? "Nada com esses filtros" : "Categoria vazia",
+                            model.settings.hasActiveFilter || DownloadSettings.shared.downloadedOnly ? "Nada com esses filtros" : "Categoria vazia",
                             systemImage: "line.3.horizontal.decrease.circle"
                         )
                         .padding(.top, 60)
@@ -227,6 +245,7 @@ public struct LibraryView: View {
             if model.settings.showLanguageBadge { item } else { item.withoutLanguages() }
         }.diagnosticControl("library_work_row")
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selection.contains(manga.id) ? .isSelected : [])
         .highPriorityGesture(LongPressGesture().onEnded { _ in
             if !isSelecting {
                 withAnimation(.snappy) {
@@ -250,59 +269,24 @@ public struct LibraryView: View {
                 .diagnosticControl("library_cancel_selection")
             }
             ToolbarItem(placement: .topBarTrailing) {
+                let visibleIDs = Set(visibleMangas.map(\.id))
                 Menu {
-                    Button("Selecionar tudo") {
+                    Button("Selecionar obras visíveis", systemImage: "checkmark.circle") {
                         OperationalDiagnostics.shared.activate("library_select_all")
                         withAnimation(.snappy) {
-                            selection = Set(visibleMangas.map(\.id))
+                            selection.formUnion(visibleIDs)
                         }
                     }
-                    Button("Inverter seleção") {
-                        OperationalDiagnostics.shared.activate("library_invert_selection")
+                    .disabled(visibleIDs.isSubset(of: selection))
+                    Button("Limpar seleção", systemImage: "xmark.circle") {
+                        OperationalDiagnostics.shared.activate("library_clear_selection")
                         withAnimation(.snappy) {
-                            selection = Set(visibleMangas.map(\.id)).subtracting(selection)
+                            selection.removeAll()
                         }
                     }
+                    .disabled(selectedMangas.isEmpty)
                 } label: {
-                    Image(systemName: "checklist")
-                }
-            }
-            if hasSelectedWorks {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        OperationalDiagnostics.shared.activate("library_mark_read")
-                        markSelected(read: true)
-                    } label: { Image(systemName: "checkmark.circle") }
-                    .diagnosticControl("library_mark_read")
-                        .accessibilityLabel("Marcar como lidas")
-                    Spacer()
-                    Button {
-                        OperationalDiagnostics.shared.activate("library_mark_unread")
-                        markSelected(read: false)
-                    } label: { Image(systemName: "circle") }
-                    .diagnosticControl("library_mark_unread")
-                        .accessibilityLabel("Marcar como não lidas")
-                    Spacer()
-                    Button {
-                        OperationalDiagnostics.shared.activate("library_assign_category")
-                        categoryTargets = selectedMangas
-                    } label: { Image(systemName: "folder") }
-                    .diagnosticControl("library_assign_category")
-                        .accessibilityLabel("Mudar categoria")
-                    Spacer()
-                    Button {
-                        OperationalDiagnostics.shared.activate("library_download")
-                        downloadSelected()
-                    } label: { Image(systemName: "arrow.down.circle") }
-                    .diagnosticControl("library_download")
-                        .accessibilityLabel("Baixar não lidos")
-                    Spacer()
-                    Button(role: .destructive) {
-                        OperationalDiagnostics.shared.activate("library_prompt_remove")
-                        confirmRemove = true
-                    } label: { Image(systemName: "trash") }
-                    .diagnosticControl("library_prompt_remove")
-                        .accessibilityLabel("Remover da biblioteca")
+                    Label("Opções de seleção", systemImage: "checklist")
                 }
             }
         } else {
@@ -346,11 +330,110 @@ public struct LibraryView: View {
                     } label: {
                         Label("Selecionar", systemImage: "checkmark.circle")
                     }
+                    .disabled(favoriteMangas.isEmpty)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
             }
         }
+    }
+
+    private var selectionBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            if dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    readingAction
+                    categoryAction
+                }
+                HStack(spacing: 0) {
+                    downloadAction
+                    removeAction
+                }
+            } else {
+                HStack(spacing: 0) {
+                    readingAction
+                    categoryAction
+                    downloadAction
+                    removeAction
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.accent)
+        .tint(Theme.accent)
+        .disabled(selectedMangas.isEmpty)
+        .opacity(selectedMangas.isEmpty ? 0.5 : 1)
+        .background {
+            Theme.surface.ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private var readingAction: some View {
+        Menu {
+            Button("Marcar capítulos como lidos", systemImage: "checkmark.circle") {
+                OperationalDiagnostics.shared.activate("library_mark_read")
+                markSelected(read: true)
+            }
+            .diagnosticControl("library_mark_read")
+            Button("Marcar capítulos como não lidos", systemImage: "circle") {
+                OperationalDiagnostics.shared.activate("library_mark_unread")
+                markSelected(read: false)
+            }
+            .diagnosticControl("library_mark_unread")
+        } label: {
+            selectionActionLabel("Leitura", systemImage: "checkmark.circle")
+        }
+        .accessibilityHint("Altera o estado de leitura dos capítulos salvos das obras selecionadas.")
+    }
+
+    private var categoryAction: some View {
+        Button {
+            OperationalDiagnostics.shared.activate("library_assign_category")
+            categoryTargets = selectedMangas
+        } label: {
+            selectionActionLabel("Categorias", systemImage: "folder")
+        }
+        .diagnosticControl("library_assign_category")
+        .accessibilityHint("Escolhe quais categorias cada obra selecionada terá ao salvar.")
+    }
+
+    private var downloadAction: some View {
+        Button {
+            OperationalDiagnostics.shared.activate("library_download")
+            downloadSelected()
+        } label: {
+            selectionActionLabel("Baixar não lidos", systemImage: "arrow.down.circle")
+        }
+        .diagnosticControl("library_download")
+        .accessibilityHint("Coloca na fila os capítulos não lidos das obras selecionadas.")
+    }
+
+    private var removeAction: some View {
+        Button(role: .destructive) {
+            OperationalDiagnostics.shared.activate("library_prompt_remove")
+            confirmRemove = true
+        } label: {
+            selectionActionLabel("Remover", systemImage: "trash")
+                .foregroundStyle(Theme.critical)
+        }
+        .diagnosticControl("library_prompt_remove")
+        .accessibilityHint("Pede confirmação antes de remover as obras da biblioteca.")
+    }
+
+    private func selectionActionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        VStack(spacing: Theme.Space.xs) {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.vertical, Theme.Space.xs)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Ações
