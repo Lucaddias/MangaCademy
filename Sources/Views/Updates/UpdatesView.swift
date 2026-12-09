@@ -24,7 +24,9 @@ struct UpdatesView: View {
                 onlyUnread: onlyUnread,
                 onlyDownloaded: onlyDownloaded
             )
-            let days = Dictionary(grouping: items) { Calendar.current.startOfDay(for: $0.date) }
+            let calendar = Calendar.current
+            let days = Dictionary(grouping: items) { calendar.startOfDay(for: $0.date) }
+            let upToDate = isUpToDate
             List {
                 Group {
                     if model.updater.isRunning {
@@ -43,16 +45,16 @@ struct UpdatesView: View {
                                 .textRole(.meta)
                                 .foregroundStyle(Theme.caution)
                         }
-                    } else if isUpToDate && !items.isEmpty {
+                    } else if upToDate && !items.isEmpty {
                         Label("Você está em dia", systemImage: "checkmark.circle")
                             .textRole(.meta)
                             .foregroundStyle(Theme.inkSecondary)
                     }
                     if items.isEmpty && model.hasLoadedFeed && !model.updater.isRunning {
                         ContentUnavailableView(
-                            isUpToDate ? "Você está em dia" : "Sem novidades para mostrar",
-                            systemImage: isUpToDate ? "checkmark.circle" : "bell",
-                            description: Text(emptyDescription)
+                            upToDate ? "Você está em dia" : "Sem novidades para mostrar",
+                            systemImage: upToDate ? "checkmark.circle" : "bell",
+                            description: upToDate ? nil : Text(emptyDescription)
                         )
                     }
                 }
@@ -66,7 +68,7 @@ struct UpdatesView: View {
                             row(item, continuesPrevious: offset > 0 && dayItems[offset - 1].manga.id == item.manga.id)
                         }
                     } header: {
-                        Text(day.formatted(.relative(presentation: .named, unitsStyle: .wide)).capitalized(with: .current))
+                        Text(dayTitle(day, calendar: calendar))
                             .textRole(.caption)
                             .fontWeight(.semibold)
                     }
@@ -83,14 +85,6 @@ struct UpdatesView: View {
                 await model.updater.update(categoryId: model.categoryFilter, context: modelContext, recent: .scheduled)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        UpcomingView()
-                    } label: {
-                        Image(systemName: "calendar")
-                    }
-                    .accessibilityLabel("Próximos lançamentos")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Toggle("Só não lidos", isOn: diagnosticBinding($onlyUnread, "updates_only_unread"))
@@ -144,8 +138,13 @@ struct UpdatesView: View {
     private var emptyDescription: String {
         if favorites.isEmpty { return "Adicione obras à biblioteca para acompanhar seus capítulos." }
         if UpdateSettings.shared.intervalHours == 0 { return "A verificação automática está desligada nos Ajustes." }
-        if let last = model.updater.lastRecentRun { return "Última verificação: \(last.formatted(.relative(presentation: .named)))." }
         return "Os capítulos aparecem aqui depois da verificação automática."
+    }
+
+    private func dayTitle(_ day: Date, calendar: Calendar) -> String {
+        if calendar.isDateInToday(day) { return "Hoje" }
+        if calendar.isDateInYesterday(day) { return "Ontem" }
+        return day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "pt_BR")))
     }
 
     private func row(_ item: UpdateItem, continuesPrevious: Bool) -> some View {
@@ -201,50 +200,6 @@ struct UpdatesView: View {
         }
     }
 
-}
-
-/// Próximos lançamentos previstos (intervalo mediano entre capítulos de cada obra).
-struct UpcomingView: View {
-    @Query(filter: #Predicate<Manga> { $0.isFavorite == true && $0.nextUpdateAt != nil }, sort: \Manga.nextUpdateAt)
-    private var mangas: [Manga]
-
-    var body: some View {
-        let days = Dictionary(grouping: mangas) { Calendar.current.startOfDay(for: $0.nextUpdateAt ?? Date()) }
-        List {
-            if mangas.isEmpty {
-                ContentUnavailableView(
-                    "Sem previsões",
-                    systemImage: "calendar",
-                    description: Text("A previsão aparece depois que a obra tem alguns capítulos com data de lançamento.")
-                )
-            }
-            ForEach(days.keys.sorted(), id: \.self) { day in
-                Section(day.formatted(date: .complete, time: .omitted).capitalized(with: .current)) {
-                    ForEach(days[day] ?? []) { manga in
-                        NavigationLink {
-                            MangaDetailView(work: UnifiedWork(libraryManga: manga))
-                        } label: {
-                            HStack(spacing: 12) {
-                                AsyncMangaCover(urlString: UnifiedWork(libraryManga: manga).coverUrl, cornerRadius: Theme.Radius.thumb)
-                                    .frame(width: 36, height: 54)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(manga.title).textRole(.body).lineLimit(2)
-                                    if let latest = manga.latestUploadAt {
-                                        Text("Último: \(latest.formatted(date: .abbreviated, time: .omitted))")
-                                            .textRole(.caption)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .themedList()
-        .navigationTitle("Próximos")
-        .hidesTabBar()
-        .diagnosticScreen("upcoming")
-    }
 }
 
 /// Obras que falharam na última atualização, com "tentar de novo".
