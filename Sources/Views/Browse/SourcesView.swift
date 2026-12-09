@@ -43,6 +43,7 @@ struct SourcesListView: View {
                     .accessibilityLabel("Ativar e desativar fontes")
             }
         }
+        .hidesTabBar()
         .sheet(item: $webSource) { target in
             SourceWebView(title: target.title, url: target.url)
         }
@@ -238,6 +239,7 @@ struct SourcesFilterView: View {
         .themedList()
         .navigationTitle("Fontes")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .diagnosticScreen("sources_filter")
     }
 

@@ -41,6 +41,7 @@ struct SourceBrowseView: View {
         }
         .navigationTitle(source.name)
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .searchable(text: $model.searchText, prompt: "Buscar em \(source.name)")
         .onSubmit(of: .search) {
             OperationalDiagnostics.shared.activate("source_submit_search")

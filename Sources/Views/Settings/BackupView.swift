@@ -65,6 +65,7 @@ struct BackupView: View {
         }
         .themedList()
         .navigationTitle("Backup")
+        .hidesTabBar()
         .onAppear(perform: model.refreshList)
         .sheet(item: $model.shareItem) { ShareSheet(items: [$0.url]) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in

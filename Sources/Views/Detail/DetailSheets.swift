@@ -473,6 +473,7 @@ struct SearchResultsView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .task {
             guard feed.totalSources == 0 else { return }
             if isTag { feed.setTagFilter([GenreTags.key(for: query)]) }

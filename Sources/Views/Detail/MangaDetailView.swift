@@ -130,6 +130,7 @@ public struct MangaDetailView: View {
         .navigationTitle(model.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        .hidesTabBar()
         .refreshable {
             await model.reload()
             model.syncLibrary(localManga, context: modelContext)

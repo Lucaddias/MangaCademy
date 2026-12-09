@@ -44,6 +44,7 @@ struct DownloadQueueView: View {
         .themedList()
         .navigationTitle("Fila de downloads")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if !manager.queue.isEmpty {
@@ -153,6 +154,7 @@ struct DownloadSettingsView: View {
         .themedList()
         .navigationTitle("Downloads")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .diagnosticScreen("download_settings")
     }
 }
@@ -221,6 +223,7 @@ struct StorageView: View {
         .themedList()
         .navigationTitle("Armazenamento")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .task { refresh() }
         .confirmationDialog("Apagar todos os capítulos baixados?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
             Button("Apagar tudo", role: .destructive) {

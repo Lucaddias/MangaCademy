@@ -41,6 +41,7 @@ struct CategoryManagerView: View {
         }
         .themedList()
         .navigationTitle("Categorias")
+        .hidesTabBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
