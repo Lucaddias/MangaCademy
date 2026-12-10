@@ -13,13 +13,14 @@ public struct WorkLoadState: Sendable {
     /// Referências ("fonte:obra") que trouxeram só os capítulos mais recentes.
     public private(set) var partialRefs: Set<String> = []
     private var details: [(language: String, detail: SourceMangaDetail)] = []
+    private var loadedRefs: Set<String> = []
 
     public init(work: UnifiedWork) {
         self.work = work
     }
 
-    /// Fontes que já responderam.
-    public var loadedSourceCount: Int { details.count }
+    /// Referências carregadas, pela página da obra ou pela lista de capítulos.
+    public var loadedSourceCount: Int { loadedRefs.count }
 
     public mutating func merge(ref: WorkSourceRef, altTitles: [String]) {
         work.merge(ref: ref, altTitles: altTitles)
@@ -31,6 +32,7 @@ public struct WorkLoadState: Sendable {
         chapters += normalized
         work.addLanguages(Array(Set(normalized.compactMap(\.language))).sorted())
         details.append((sourceLanguage, detail))
+        loadedRefs.insert(ref.id)
         if work.coverUrl == nil, let cover = detail.coverUrl {
             work.coverUrl = cover
             work.coverSourceId = ref.sourceId
@@ -42,6 +44,7 @@ public struct WorkLoadState: Sendable {
     public mutating func addChapters(ref: WorkSourceRef, sourceLanguage: String, chapters list: [SourceChapterItem], partial: Bool = false) {
         let normalized = Self.normalize(list, ref: ref, sourceLanguage: sourceLanguage)
         chapters += normalized
+        loadedRefs.insert(ref.id)
         work.addLanguages(Array(Set(normalized.compactMap(\.language))).sorted())
         if partial { partialRefs.insert(ref.id) }
     }

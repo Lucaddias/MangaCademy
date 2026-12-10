@@ -276,6 +276,8 @@ struct LibraryRefreshTests {
         let full = await LibraryChapterRefresh.load(stale, filter: .portuguese, round: round, sources: lookup)
         #expect(recent.chapters.count == 100)
         #expect(full.chapters.count == 300)
+        #expect(recent.loadedSourceCount == 1)
+        #expect(full.loadedSourceCount == 1)
         #expect(LibraryStub.snapshot.requests == ["nbr4a/chapters?limit=100", "nbr4a/chapters"])
     }
 

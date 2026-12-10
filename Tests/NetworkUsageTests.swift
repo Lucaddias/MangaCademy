@@ -59,32 +59,60 @@ struct NetworkUsageMeterTests {
 /// 6. Reabrir o Explorar (caches quentes);
 /// 7. Atualizar a biblioteca de novo (caches quentes).
 ///
-/// Imprime uma linha `NBR_RESULT {json}` e, se `NBR_OUTPUT` apontar para um arquivo, grava o JSON nele.
+/// Registra identidade da carga, sucesso de capas/páginas e tarefas atrasadas (`schemaVersion: 2`),
+/// e aceita manifesto executável via `NBR_MANIFEST_WRITE` / `NBR_MANIFEST_READ` / `NBR_MANIFEST_PIN_COVERS`.
+/// Imprime `NBR_RESULT {json}` e grava o JSON no caminho de `NBR_OUTPUT`.
 @MainActor
 @Suite(.serialized)
 struct NBRLiveBenchmark {
     nonisolated static var isLive: Bool { ProcessInfo.processInfo.environment["NBR_LIVE"] == "1" }
 
-    struct Phase: Codable {
-        let name: String
-        let total: Int64
-        let requests: Int
-        let cacheHits: Int
-        let byCategory: [String: NetworkUsageTotals]
-        let topHosts: [String: Int64]
-    }
-
-    struct Report: Codable {
-        var phases: [Phase] = []
-        var total: Int64 { phases.reduce(0) { $0 + $1.total } }
-    }
-
     private let meter = NetworkUsageMeter.shared
     private let filter = LanguageFilter.portuguese
-    private let searchQuery = ProcessInfo.processInfo.environment["NBR_QUERY"] ?? "solo leveling"
+
+    private var settleQuietSeconds: Double {
+        Self.envDouble("NBR_SETTLE_QUIET_SECONDS", default: 2.0)
+    }
+
+    private var settleMaxSeconds: Double {
+        Self.envDouble("NBR_SETTLE_MAX_SECONDS", default: 12.0)
+    }
+
+    private static func envDouble(_ key: String, default fallback: Double) -> Double {
+        guard let raw = ProcessInfo.processInfo.environment[key], let value = Double(raw), value >= 0 else {
+            return fallback
+        }
+        return value
+    }
 
     @Test(.enabled(if: NBRLiveBenchmark.isLive), .timeLimit(.minutes(15)))
     func liveScenario() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let manifestReadPath = env["NBR_MANIFEST_READ"]
+        let manifestWritePath = env["NBR_MANIFEST_WRITE"]
+        let pinCovers = env["NBR_MANIFEST_PIN_COVERS"] == "1"
+
+        var loadedManifest: NBRSampleManifest?
+        if let manifestReadPath {
+            let data = try Data(contentsOf: URL(fileURLWithPath: manifestReadPath))
+            loadedManifest = try JSONDecoder().decode(NBRSampleManifest.self, from: data)
+        }
+
+        let searchQuery = env["NBR_QUERY"] ?? loadedManifest?.searchQuery ?? "solo leveling"
+        let catalogSourceID = env["NBR_CATALOG_SOURCE"]
+        let catalogSources = SourceRouter.shared.catalogSources(for: filter).map(\.id).sorted()
+        if let catalogSourceID {
+            try #require(catalogSources.contains(catalogSourceID), "Fonte fora do catálogo deste cenário")
+        }
+        let manifestMode: String
+        if loadedManifest != nil {
+            manifestMode = pinCovers ? "read+pin-covers" : "read"
+        } else if manifestWritePath != nil {
+            manifestMode = "write"
+        } else {
+            manifestMode = "none"
+        }
+
         // Começa do zero, como um app recém-instalado.
         URLCache.shared.removeAllCachedResponses()
         HTTPClient.shared.clearCache()
@@ -92,151 +120,524 @@ struct NBRLiveBenchmark {
         MetadataCache.shared.clear()
         meter.reset()
 
-        var report = Report()
+        let runEnvironment = NBRRunEnvironment(
+            query: searchQuery,
+            languageFilter: "pt-BR",
+            settleQuietSeconds: settleQuietSeconds,
+            settleMaxSeconds: settleMaxSeconds,
+            manifestMode: manifestMode,
+            catalogSources: catalogSourceID.map { [$0] } ?? catalogSources
+        )
+
+        var phases: [NBRBenchmarkPhase] = []
         let feed = CatalogFeed()
         var explored: [UnifiedWork] = []
         var found: [UnifiedWork] = []
+        var pinnedExploreCovers: [PinnedCover] = []
 
-        report.phases.append(await measure("1-explorar") {
-            explored = await browse(feed, mode: .popular, target: 60)
-        })
-        report.phases.append(await measure("2-buscar") {
-            found = await browse(feed, mode: .search(searchQuery), target: 20)
-        })
+        let p1 = await measure("1-explorar") {
+            let coversOverride = pinCovers ? (loadedManifest?.exploreCovers ?? []) : []
+            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride, sourceID: catalogSourceID)
+            explored = result.works
+            pinnedExploreCovers = result.loadedCovers
+            return result.workload
+        }
+        phases.append(p1)
 
-        var loaded: WorkLoadState?
-        report.phases.append(await measure("3-abrir-obra") {
-            guard let work = found.first ?? explored.first else { return }
+        let p2 = await measure("2-buscar") {
+            let result = await browse(feed, mode: .search(searchQuery), target: 20, pinnedCovers: [], sourceID: catalogSourceID)
+            found = result.works
+            return result.workload
+        }
+        phases.append(p2)
+
+        let selectedWork = loadedManifest?.openedWork?.toUnifiedWork() ?? found.first ?? explored.first
+        var loadedState: WorkLoadState?
+        let p3 = await measure("3-abrir-obra") {
+            guard let work = selectedWork else { return NBRPhaseWorkload() }
             let loader = WorkLoader(work: work, filter: filter)
             await loader.load()
-            loaded = loader.state
-        })
+            loadedState = loader.state
+            return NBRPhaseWorkload(
+                worksTarget: 1,
+                worksCount: 1,
+                workIds: [work.id],
+                worksBySource: Self.countByPrimarySource([work]),
+                sourcesLoaded: loader.state.loadedSourceCount,
+                sourcesFailed: loader.state.failures.count + loader.state.blockedRefs.count,
+                chaptersFound: loader.state.chapters.count
+            )
+        }
+        phases.append(p3)
 
-        report.phases.append(await measure("4-ler-capitulo") {
-            guard let state = loaded else { return }
-            await read(state, pages: 12, preload: 4)
-        })
+        var selectedChapter = loadedManifest?.readChapter?.toSourceChapter()
+        var loadedPagesCount: Int?
+        let p4 = await measure("4-ler-capitulo") {
+            let result = await read(loadedState, fixedChapter: selectedChapter, pages: 12, preload: 4)
+            selectedChapter = result.chapter
+            loadedPagesCount = result.workload.chapterTotalPages
+            return result.workload
+        }
+        phases.append(p4)
 
-        let library = Array(explored.prefix(6))
+        let manifestLibrary = loadedManifest?.libraryWorks.compactMap { $0.toUnifiedWork() } ?? []
+        let library = manifestLibrary.isEmpty ? Array(explored.prefix(6)) : manifestLibrary
+
         var synced: [String: [String: Date]] = [:]
-        report.phases.append(await measure("5-atualizar-biblioteca") {
-            synced = await updateLibrary(library, synced: [:])
-        })
-        report.phases.append(await measure("6-reabrir-explorar") {
-            _ = await browse(feed, mode: .popular, target: 60)
-        })
-        report.phases.append(await measure("7-atualizar-biblioteca-de-novo") {
-            _ = await updateLibrary(library, synced: synced)
-        })
+        let p5 = await measure("5-atualizar-biblioteca") {
+            let result = await updateLibrary(library, synced: [:])
+            synced = result.synced
+            return result.workload
+        }
+        phases.append(p5)
+
+        var reopened: [UnifiedWork] = []
+        let p6 = await measure("6-reabrir-explorar") {
+            let coversOverride = pinCovers ? (loadedManifest?.exploreCovers ?? []) : []
+            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride, sourceID: catalogSourceID)
+            reopened = result.works
+            return result.workload
+        }
+        phases.append(p6)
+
+        let p7 = await measure("7-atualizar-biblioteca-de-novo") {
+            let result = await updateLibrary(library, synced: synced)
+            return result.workload
+        }
+        phases.append(p7)
+
+        let overlap = NBRBenchmarkComparator.jaccard(explored.map(\.id), reopened.map(\.id))
+        let workloadIdentity = NBRWorkloadIdentity(
+            exploreWorkIds: explored.map(\.id),
+            exploreWorksBySource: Self.countByPrimarySource(explored),
+            exploreSourceRefsBySource: Self.countAllRefsBySource(explored),
+            searchWorkIds: found.map(\.id),
+            openedWorkId: selectedWork?.id,
+            openedWorkTitle: selectedWork?.title,
+            openedWorkSourceIds: Array(Set((loadedState?.work.refs ?? selectedWork?.refs ?? []).map(\.sourceId))).sorted(),
+            readChapterId: selectedChapter?.id,
+            readChapterSourceId: selectedChapter?.sourceId,
+            readChapterNumber: selectedChapter?.chapterNumber,
+            readChapterLanguage: selectedChapter?.language,
+            readChapterTotalPages: loadedPagesCount,
+            libraryWorkIds: library.map(\.id),
+            libraryWorksBySource: Self.countByPrimarySource(library),
+            reopenExploreWorkIds: reopened.map(\.id),
+            reopenExploreWorksBySource: Self.countByPrimarySource(reopened),
+            reopenOverlapWithExplore: overlap
+        )
+
+        let delayedPhases = phases.filter {
+            $0.delayed?.hasDelayedTasks == true || !($0.delayed?.unexpectedCategories.isEmpty ?? true)
+        }.map(\.name)
+        let delayedSummary = NBRDelayedSummary(
+            phasesWithDelayedTasks: delayedPhases,
+            totalPriorPhaseTasks: phases.reduce(0) { $0 + ($1.delayed?.priorPhaseTasks ?? 0) },
+            totalPriorPhaseBytes: phases.reduce(0) { $0 + ($1.delayed?.priorPhaseBytes ?? 0) },
+            totalTrailingTasks: phases.reduce(0) { $0 + ($1.delayed?.trailingTasks ?? 0) },
+            totalTrailingBytes: phases.reduce(0) { $0 + ($1.delayed?.trailingBytes ?? 0) }
+        )
+
+        let isoNow = ISO8601DateFormatter().string(from: Date())
+        let report = NBRBenchmarkReport(
+            schemaVersion: 2,
+            recordedAt: isoNow,
+            environment: runEnvironment,
+            workload: workloadIdentity,
+            delayedSummary: delayedSummary,
+            phases: phases
+        )
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let json = try encoder.encode(ReportOutput(report: report))
+        let json = try encoder.encode(report)
         print("NBR_RESULT \(String(decoding: json, as: UTF8.self))")
+        print("NBR_WORKLOAD explore=\(explored.count) reopen_overlap=\(Int((overlap * 100).rounded()))% chapter=\(workloadIdentity.readChapterId ?? "none") delayed_phases=\(delayedSummary.phasesWithDelayedTasks.count)")
         for phase in report.phases {
-            print("NBR_PHASE \(phase.name) \(ByteCountFormatter.string(fromByteCount: phase.total, countStyle: .binary)) req=\(phase.requests) cache=\(phase.cacheHits)")
+            let w = phase.workload ?? NBRPhaseWorkload()
+            let delayedFlag = (phase.delayed?.hasDelayedTasks == true || !(phase.delayed?.unexpectedCategories.isEmpty ?? true)) ? 1 : 0
+            print(
+                "NBR_PHASE \(phase.name) \(ByteCountFormatter.string(fromByteCount: phase.total, countStyle: .binary)) " +
+                "in_phase=\(ByteCountFormatter.string(fromByteCount: phase.inPhaseTotal, countStyle: .binary)) " +
+                "req=\(phase.requests) cache=\(phase.cacheHits) works=\(w.worksCount) " +
+                "covers=\(w.coversSucceeded)/\(w.coversRequested) pages=\(w.pagesSucceeded)/\(w.pagesRequested) delayed=\(delayedFlag)"
+            )
         }
-        print("NBR_TOTAL \(report.total) (\(ByteCountFormatter.string(fromByteCount: report.total, countStyle: .binary)))")
-        if let path = ProcessInfo.processInfo.environment["NBR_OUTPUT"] {
+        print(
+            "NBR_TOTAL \(report.total) (\(ByteCountFormatter.string(fromByteCount: report.total, countStyle: .binary))) " +
+            "in_phase=\(report.inPhaseTotal) (\(ByteCountFormatter.string(fromByteCount: report.inPhaseTotal, countStyle: .binary)))"
+        )
+
+        if let path = env["NBR_OUTPUT"] {
             try json.write(to: URL(fileURLWithPath: path))
         }
+
+        if let manifestWritePath {
+            let manifest = NBRSampleManifest(
+                createdAt: isoNow,
+                searchQuery: searchQuery,
+                openedWork: selectedWork.map(PinnedWork.init),
+                readChapter: selectedChapter.map(PinnedChapter.init),
+                libraryWorks: library.map(PinnedWork.init),
+                exploreWorkIds: explored.map(\.id),
+                exploreCovers: pinnedExploreCovers
+            )
+            let manifestEncoder = JSONEncoder()
+            manifestEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let manifestData = try manifestEncoder.encode(manifest)
+            try manifestData.write(to: URL(fileURLWithPath: manifestWritePath))
+        }
+
         #expect(report.total > 0)
     }
 
-    private struct ReportOutput: Codable {
-        let total: Int64
-        let phases: [Phase]
-        init(report: Report) {
-            total = report.total
-            phases = report.phases
+    // MARK: - Medição e estabilização entre fases
+
+    private func measure(_ name: String, _ body: () async -> NBRPhaseWorkload) async -> NBRBenchmarkPhase {
+        let clock = ContinuousClock()
+        let bodyStart = clock.now
+        meter.beginPhase(at: Date())
+
+        var workload = await body()
+
+        let bodyEnd = clock.now
+        meter.markPhaseBodyEnded(at: Date())
+        let activeAtBodyEnd = await Self.runningSharedSessionTaskCount()
+
+        // Espera o tráfego residual assentar: sem novos eventos por `settleQuietSeconds` E sem
+        // tarefas ativas em `URLSession.shared`, limitado por `settleMaxSeconds`.
+        var lastEvents = meter.activitySnapshot().events
+        var lastChange = clock.now
+        while clock.now - bodyEnd < .seconds(settleMaxSeconds) {
+            let currentEvents = meter.activitySnapshot().events
+            if currentEvents != lastEvents {
+                lastEvents = currentEvents
+                lastChange = clock.now
+            }
+            let activeNow = await Self.runningSharedSessionTaskCount()
+            if clock.now - lastChange >= .seconds(settleQuietSeconds) && activeNow == 0 {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+
+        let phaseEnd = clock.now
+        let activeAtPhaseEnd = await Self.runningSharedSessionTaskCount()
+        let byCategory = meter.snapshot()
+        let sum = byCategory.values.reduce(NetworkUsageTotals(), +)
+        let hosts = meter.hostSnapshot().sorted { $0.value.total > $1.value.total }.prefix(8)
+        let rawDelayed = meter.delayedMetricsSnapshot()
+
+        let expected = NBRPhaseExpectations.expectedCategories(for: name)
+        let categoryDict = Dictionary(uniqueKeysWithValues: byCategory.map { ($0.key.rawValue, $0.value) })
+        let unexpectedCategories = categoryDict.compactMap { key, totals -> String? in
+            guard !expected.contains(key), totals.total > 0 || totals.requests > 0 else { return nil }
+            return key
+        }.sorted()
+
+        let hasDelayed = rawDelayed.priorPhaseTasks > 0
+            || rawDelayed.trailingTasks > 0
+            || activeAtPhaseEnd > 0
+            || !unexpectedCategories.isEmpty
+        let settledCleanly = activeAtPhaseEnd == 0 && rawDelayed.priorPhaseTasks == 0 && unexpectedCategories.isEmpty
+
+        let delayed = NBRPhaseDelayed(
+            priorPhaseTasks: rawDelayed.priorPhaseTasks,
+            priorPhaseBytes: rawDelayed.priorPhaseBytes,
+            priorPhaseByCategory: rawDelayed.priorPhaseByCategory,
+            priorPhaseHosts: rawDelayed.priorPhaseHosts,
+            trailingTasks: rawDelayed.trailingTasks,
+            trailingBytes: rawDelayed.trailingBytes,
+            activeURLSessionTasksAtBodyEnd: activeAtBodyEnd,
+            activeURLSessionTasksAtPhaseEnd: activeAtPhaseEnd,
+            unexpectedCategories: unexpectedCategories,
+            hasDelayedTasks: hasDelayed,
+            settledCleanly: settledCleanly
+        )
+
+        let inPhaseTotal = max(0, sum.total - rawDelayed.priorPhaseBytes)
+        let netCoverBytes = max(
+            0,
+            (categoryDict["cover"]?.total ?? 0) - (rawDelayed.priorPhaseByCategory["cover"]?.total ?? 0)
+        )
+        let netPageBytes = max(
+            0,
+            (categoryDict["page"]?.total ?? 0) - (rawDelayed.priorPhaseByCategory["page"]?.total ?? 0)
+        )
+
+        if workload.worksCount > 0 {
+            workload.bytesPerWork = inPhaseTotal / Int64(workload.worksCount)
+        }
+        if workload.coversSucceeded > 0 {
+            workload.bytesPerCoverSucceeded = netCoverBytes / Int64(workload.coversSucceeded)
+        }
+        if workload.pagesSucceeded > 0 {
+            workload.bytesPerPageSucceeded = netPageBytes / Int64(workload.pagesSucceeded)
+        }
+
+        let bodyMs = Self.milliseconds(between: bodyStart, and: bodyEnd)
+        let settleMs = Self.milliseconds(between: bodyEnd, and: phaseEnd)
+        let totalMs = Self.milliseconds(between: bodyStart, and: phaseEnd)
+
+        return NBRBenchmarkPhase(
+            name: name,
+            total: sum.total,
+            inPhaseTotal: inPhaseTotal,
+            requests: sum.requests,
+            cacheHits: sum.cacheHits,
+            byCategory: categoryDict,
+            topHosts: Dictionary(uniqueKeysWithValues: hosts.map { ($0.key, $0.value.total) }),
+            durationMs: totalMs,
+            bodyDurationMs: bodyMs,
+            settleDurationMs: settleMs,
+            workload: workload,
+            delayed: delayed
+        )
+    }
+
+    private static func milliseconds(between start: ContinuousClock.Instant, and end: ContinuousClock.Instant) -> Int {
+        let elapsed = start.duration(to: end)
+        let ms = Double(elapsed.components.seconds) * 1_000.0 + Double(elapsed.components.attoseconds) / 1e15
+        return max(0, Int(ms.rounded()))
+    }
+
+    private static func runningSharedSessionTaskCount() async -> Int {
+        await withCheckedContinuation { continuation in
+            URLSession.shared.getAllTasks { tasks in
+                let active = tasks.filter { $0.state == .running }.count
+                continuation.resume(returning: active)
+            }
         }
     }
 
     // MARK: - Fases
 
-    private func measure(_ name: String, _ body: () async -> Void) async -> Phase {
-        meter.reset()
-        await body()
-        // As métricas de cada tarefa chegam um pouco depois da resposta.
-        try? await Task.sleep(for: .seconds(2))
-        let byCategory = meter.snapshot()
-        let sum = byCategory.values.reduce(NetworkUsageTotals(), +)
-        let hosts = meter.hostSnapshot().sorted { $0.value.total > $1.value.total }.prefix(8)
-        return Phase(
-            name: name,
-            total: sum.total,
-            requests: sum.requests,
-            cacheHits: sum.cacheHits,
-            byCategory: Dictionary(uniqueKeysWithValues: byCategory.map { ($0.key.rawValue, $0.value) }),
-            topHosts: Dictionary(uniqueKeysWithValues: hosts.map { ($0.key, $0.value.total) })
-        )
+    private struct BrowseOutcome {
+        let works: [UnifiedWork]
+        let loadedCovers: [PinnedCover]
+        let workload: NBRPhaseWorkload
     }
 
-    /// Carrega o catálogo até `target` obras (ou 60 s) e as capas delas, como a grade faria.
-    private func browse(_ feed: CatalogFeed, mode: CatalogFeed.Mode, target: Int) async -> [UnifiedWork] {
-        feed.reset(filter: filter, mode: mode)
+    /// Carrega o catálogo até `target` obras (ou 60 s) e as capas delas (ou as capas fixadas do manifesto).
+    private func browse(
+        _ feed: CatalogFeed,
+        mode: CatalogFeed.Mode,
+        target: Int,
+        pinnedCovers: [PinnedCover],
+        sourceID: String?
+    ) async -> BrowseOutcome {
+        feed.reset(filter: filter, mode: mode, sourceId: sourceID)
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(60)
         while clock.now < deadline, feed.works.count < target, !feed.isExhausted {
             try? await Task.sleep(for: .milliseconds(250))
         }
+        // A fila pode esgotar antes da publicação final de obras, agrupada em 150 ms.
+        if feed.isExhausted && feed.works.count < target {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
         let works = Array(feed.works.prefix(target))
         // Para as consultas que ainda estão em andamento (fonte inexistente = fila vazia).
         feed.reset(filter: filter, mode: mode, sourceId: "nbr.stop")
-        await withTaskGroup(of: Void.self) { group in
-            for work in works {
-                guard let cover = work.coverUrl else { continue }
+
+        let coversToLoad: [PinnedCover]
+        if !pinnedCovers.isEmpty {
+            coversToLoad = pinnedCovers
+        } else {
+            coversToLoad = works.compactMap { work in
+                guard let cover = work.coverUrl, !cover.isEmpty else { return nil }
+                let sourceId = work.coverSourceId ?? work.refs.first?.sourceId ?? "?"
                 let referer = work.coverSourceId.flatMap { SourceRouter.shared.getSource(id: $0)?.imageReferer }
-                group.addTask { _ = await ImageCache.shared.load(urlString: cover, referer: referer) }
+                return PinnedCover(workId: work.id, sourceId: sourceId, coverUrl: cover, referer: referer)
             }
         }
-        return works
-    }
 
-    /// Abre o primeiro capítulo do idioma preferido e lê `pages` páginas com pré-carregamento.
-    private func read(_ state: WorkLoadState, pages count: Int, preload: Int) async {
-        let byLanguage = state.chaptersByLanguage
-        let chapters = byLanguage.first { LanguageCode.base($0.key) == "pt" }?.value ?? state.chapters
-        guard let chapter = chapters.min(by: { $0.chapterNumber < $1.chapterNumber }) ?? chapters.first,
-              let pages = try? await ChapterPageProvider.pages(for: chapter, mangaId: "nbr-benchmark") else { return }
-        for index in pages.indices.prefix(count) {
-            let page = pages[index]
-            _ = await ImageCache.shared.loadForDisplay(urlString: page.imageUrl, referer: page.referer, maxPixelWidth: 1290, cropBorders: false)
-            for ahead in pages.dropFirst(index + 1).prefix(preload) {
-                await ImageCache.shared.prefetch(urlString: ahead.imageUrl, referer: ahead.referer)
-            }
-        }
-    }
-
-    /// Mesmo carregamento do `LibraryUpdater.fetch` (`LibraryChapterRefresh`), com o idioma preferido.
-    /// `synced` = o que cada obra já tem salvo (id → referência → envio mais novo), como na segunda rodada
-    /// do app depois de gravar a primeira. Devolve o mesmo mapa depois desta rodada.
-    private func updateLibrary(_ works: [UnifiedWork], synced: [String: [String: Date]]) async -> [String: [String: Date]] {
-        let filter = self.filter
-        let round = LibraryChapterRefresh.Round()
-        return await withTaskGroup(of: (String, [String: Date]?).self) { group in
-            for work in works {
-                let known = synced[work.id]
+        let coverResults = await withTaskGroup(of: (cacheHit: Bool, succeeded: Bool).self) { group in
+            for item in coversToLoad {
                 group.addTask {
-                    let request = LibraryChapterRefresh.Request(
-                        work: work,
-                        preferredLanguage: "pt-BR",
-                        latestKnownUploads: known ?? [:]
-                    )
-                    let state = await LibraryChapterRefresh.load(request, filter: filter, round: round)
-                    guard !state.chapters.isEmpty else { return (work.id, nil) }
-                    var latest = known ?? [:]
-                    for chapter in state.chapters {
-                        guard let date = chapter.uploadDate else { continue }
-                        let ref = "\(chapter.sourceId):\(chapter.mangaRemoteUrl)"
-                        latest[ref] = max(latest[ref] ?? .distantPast, date)
-                    }
-                    return (work.id, latest)
+                    let wasCached = ImageCache.shared.image(for: item.coverUrl) != nil
+                    let loaded = await ImageCache.shared.load(urlString: item.coverUrl, referer: item.referer)
+                    return (wasCached, loaded != nil)
                 }
             }
-            var result: [String: [String: Date]] = [:]
-            for await (id, latest) in group { if let latest { result[id] = latest } }
-            return result
+            var cacheHits = 0
+            var succeeded = 0
+            var failed = 0
+            for await result in group {
+                if result.cacheHit { cacheHits += 1 }
+                if result.succeeded { succeeded += 1 } else { failed += 1 }
+            }
+            return (cacheHits, succeeded, failed)
         }
+
+        let workload = NBRPhaseWorkload(
+            worksTarget: target,
+            worksCount: works.count,
+            workIds: works.map(\.id),
+            worksBySource: Self.countByPrimarySource(works),
+            coversRequested: coversToLoad.count,
+            coversCacheHits: coverResults.0,
+            coversSucceeded: coverResults.1,
+            coversFailed: coverResults.2
+        )
+        return BrowseOutcome(works: works, loadedCovers: coversToLoad, workload: workload)
+    }
+
+    private struct ReadOutcome {
+        let chapter: SourceChapterItem?
+        let workload: NBRPhaseWorkload
+    }
+
+    /// Abre o primeiro capítulo do idioma preferido (ou o capítulo fixado) e lê `pages` páginas com pré-carga.
+    private func read(
+        _ state: WorkLoadState?,
+        fixedChapter: SourceChapterItem?,
+        pages count: Int,
+        preload: Int
+    ) async -> ReadOutcome {
+        let resolvedChapter: SourceChapterItem?
+        if let fixedChapter {
+            resolvedChapter = fixedChapter
+        } else if let state {
+            let byLanguage = state.chaptersByLanguage
+            let chapters = byLanguage.first { LanguageCode.base($0.key) == "pt" }?.value ?? state.chapters
+            resolvedChapter = chapters.min(by: { $0.chapterNumber < $1.chapterNumber }) ?? chapters.first
+        } else {
+            resolvedChapter = nil
+        }
+
+        guard let chapter = resolvedChapter else {
+            return ReadOutcome(chapter: nil, workload: NBRPhaseWorkload())
+        }
+        guard let pages = try? await ChapterPageProvider.pages(for: chapter, mangaId: "nbr-benchmark") else {
+            return ReadOutcome(
+                chapter: chapter,
+                workload: NBRPhaseWorkload(
+                    chapterId: chapter.id,
+                    chapterTitle: chapter.name,
+                    chapterSourceId: chapter.sourceId,
+                    chapterNumber: chapter.chapterNumber,
+                    chapterLanguage: chapter.language
+                )
+            )
+        }
+
+        var pagesRequested = 0
+        var pagesSucceeded = 0
+        var pagesFailed = 0
+        var prefetchesRequested = 0
+        var prefetchesSucceeded = 0
+
+        for index in pages.indices.prefix(count) {
+            let page = pages[index]
+            pagesRequested += 1
+            if await ImageCache.shared.loadForDisplay(
+                urlString: page.imageUrl,
+                referer: page.referer,
+                maxPixelWidth: 1290,
+                cropBorders: false
+            ) != nil {
+                pagesSucceeded += 1
+            } else {
+                pagesFailed += 1
+            }
+            for ahead in pages.dropFirst(index + 1).prefix(preload) {
+                prefetchesRequested += 1
+                await ImageCache.shared.prefetch(urlString: ahead.imageUrl, referer: ahead.referer)
+                if ImageDiskStore.shared.data(for: ahead.imageUrl) != nil {
+                    prefetchesSucceeded += 1
+                }
+            }
+        }
+
+        let workload = NBRPhaseWorkload(
+            chapterId: chapter.id,
+            chapterTitle: chapter.name,
+            chapterSourceId: chapter.sourceId,
+            chapterNumber: chapter.chapterNumber,
+            chapterLanguage: chapter.language,
+            chapterTotalPages: pages.count,
+            pagesRequested: pagesRequested,
+            pagesSucceeded: pagesSucceeded,
+            pagesFailed: pagesFailed,
+            prefetchesRequested: prefetchesRequested,
+            prefetchesSucceeded: prefetchesSucceeded
+        )
+        return ReadOutcome(chapter: chapter, workload: workload)
+    }
+
+    /// Usa a mesma busca da biblioteca e reaproveita as datas da primeira rodada na segunda.
+    private func updateLibrary(
+        _ works: [UnifiedWork],
+        synced: [String: [String: Date]]
+    ) async -> (workload: NBRPhaseWorkload, synced: [String: [String: Date]]) {
+        let filter = self.filter
+        let preferredLanguage = "pt-BR"
+        let round = LibraryChapterRefresh.Round()
+        return await withTaskGroup(of: (String, WorkLoadState).self) { group in
+            for work in works {
+                let request = LibraryChapterRefresh.Request(
+                    work: work,
+                    preferredLanguage: preferredLanguage,
+                    latestKnownUploads: synced[work.id] ?? [:]
+                )
+                group.addTask {
+                    let state = await LibraryChapterRefresh.load(request, filter: filter, round: round)
+                    return (work.id, state)
+                }
+            }
+
+            var updated = synced
+            var loaded = 0
+            var failed = 0
+            var chapters = 0
+            for await (id, state) in group {
+                loaded += state.loadedSourceCount
+                failed += state.failures.count
+                chapters += state.chapters.count
+
+                var latest = synced[id] ?? [:]
+                for chapter in state.chapters {
+                    guard let date = chapter.uploadDate,
+                          let language = chapter.language,
+                          LanguageCode.base(language) == LanguageCode.base(preferredLanguage) else { continue }
+                    let ref = "\(chapter.sourceId):\(chapter.mangaRemoteUrl)"
+                    latest[ref] = max(latest[ref] ?? .distantPast, date)
+                }
+                updated[id] = latest
+            }
+
+            let workload = NBRPhaseWorkload(
+                worksTarget: works.count,
+                worksCount: works.count,
+                workIds: works.map(\.id),
+                worksBySource: Self.countByPrimarySource(works),
+                sourcesLoaded: loaded,
+                sourcesFailed: failed,
+                chaptersFound: chapters
+            )
+            return (workload, updated)
+        }
+    }
+
+    // MARK: - Helpers de contagem
+
+    private static func countByPrimarySource(_ works: [UnifiedWork]) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for work in works {
+            let sourceId = work.refs.first?.sourceId ?? work.id.split(separator: ":", maxSplits: 1).first.map(String.init) ?? "?"
+            counts[sourceId, default: 0] += 1
+        }
+        return counts
+    }
+
+    private static func countAllRefsBySource(_ works: [UnifiedWork]) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for work in works {
+            for ref in work.refs {
+                counts[ref.sourceId, default: 0] += 1
+            }
+        }
+        return counts
     }
 }
