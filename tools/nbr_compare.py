@@ -384,6 +384,19 @@ def print_comparison(base_paths: List[Path], cand_paths: List[Path]) -> int:
     bases = [load_report(p) for p in base_paths]
     cands = [load_report(p) for p in cand_paths]
 
+    def usable_reports(reports: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        eligible = []
+        for report in reports:
+            validity = assess_validity(report)
+            if validity["isValid"] and validity["isCompleteTelemetry"]:
+                eligible.append(report)
+            else:
+                reasons = validity["issues"] or validity["warnings"]
+                print(f"- {report['_name']}: amostra excluída ({' '.join(reasons)}).")
+        return eligible
+
+    bases = usable_reports(bases)
+    cands = usable_reports(cands)
     pairs = []
     for b in bases:
         for c in cands:
@@ -414,14 +427,12 @@ def print_comparison(base_paths: List[Path], cand_paths: List[Path]) -> int:
     strict = [p for p in pairs if p[2]["status"] == "equivalent"]
     chosen = strict if strict else comparable
 
-    if chosen:
-        used_bases = list({id(b): b for b, _, _ in chosen}.values())
-        used_cands = list({id(c): c for _, c, _ in chosen}.values())
-        label = "pares estritamente equivalentes" if strict else "pares comparáveis (incluindo parciais)"
-    else:
-        used_bases = bases
-        used_cands = cands
-        label = "todas as amostras (AVISO: nenhum par equivalente encontrado!)"
+    if not chosen:
+        print("Nenhum par válido e comparável. Os resultados não sustentam uma mediana comparativa.")
+        return 1
+    used_bases = list({id(b): b for b, _, _ in chosen}.values())
+    used_cands = list({id(c): c for _, c, _ in chosen}.values())
+    label = "pares estritamente equivalentes" if strict else "pares comparáveis (incluindo parciais)"
 
     print(f"=== Medianas ({label}: {len(used_bases)} base x {len(used_cands)} candidato) ===")
     b_tot = statistics.median(r["total"] for r in used_bases)
