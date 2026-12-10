@@ -174,9 +174,48 @@ public final class ImageDiskStore: @unchecked Sendable {
         req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
         // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
+        if category == .cover { return await streamCover(req) }
         guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         return data.isEmpty ? nil : data
+    }
+
+    /// Capas GIF animadas chegam a dezenas de MB (uma de 59 MB no Monte Tai), mas o app só mostra
+    /// o primeiro quadro (`UIImage(data:)` e a impressão digital usam o quadro 0). O download para
+    /// assim que ele está completo; os outros formatos vêm inteiros, como antes.
+    private static func streamCover(_ req: URLRequest) async -> Data? {
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: req, delegate: NetworkUsageMeter.shared.delegate(for: .cover)) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            bytes.task.cancel()
+            return nil
+        }
+        var buffer: [UInt8] = []
+        if response.expectedContentLength > 0 { buffer.reserveCapacity(Int(min(response.expectedContentLength, 8 << 20))) }
+        var isGIF: Bool?
+        var nextCheck = 64 << 10
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if isGIF == nil, buffer.count == 4 { isGIF = buffer == Array("GIF8".utf8) }
+                // Checagens cada vez mais espaçadas: o quadro 0 costuma vir nos primeiros KB.
+                if isGIF == true, buffer.count >= nextCheck {
+                    nextCheck *= 2
+                    if firstFrameComplete(Data(buffer)) {
+                        bytes.task.cancel()
+                        break
+                    }
+                }
+            }
+        } catch {
+            return nil
+        }
+        return buffer.isEmpty ? nil : Data(buffer)
+    }
+
+    /// O quadro 0 de um GIF terminou quando o ImageIO já enxerga o começo do quadro seguinte.
+    static func firstFrameComplete(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) >= 2 && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
     }
 
     static func isImage(_ data: Data) -> Bool {

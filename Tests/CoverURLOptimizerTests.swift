@@ -1,7 +1,56 @@
 import Testing
 import Foundation
 import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 @testable import MihonReader
+
+/// Entrega a resposta em pedaços de 16 KB e para quando o cliente cancela, contando o que saiu.
+private final class ChunkedCoverProtocol: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    static var body = Data()
+    static var delivered = 0
+    private var stopped = false
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "nbr1-gif.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let body = Self.lock.withLock { Self.body }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "image/gif", "Content-Length": "\(body.count)"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        DispatchQueue.global().async {
+            var offset = 0
+            while offset < body.count {
+                if Self.lock.withLock({ self.stopped }) { return }
+                let chunk = body.subdata(in: offset..<min(offset + 16_384, body.count))
+                offset += chunk.count
+                Self.lock.withLock { Self.delivered += chunk.count }
+                self.client?.urlProtocol(self, didLoad: chunk)
+                usleep(500)
+            }
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+    override func stopLoading() { Self.lock.withLock { stopped = true } }
+}
+
+/// GIF animado grande: um quadro desenhado seguido de muitos quadros de ruído (não comprimem).
+private func animatedGIF(frames: Int, width: Int, height: Int) -> Data {
+    let data = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, frames, nil)!
+    let first = coverArt(width: width, height: height).cgImage!
+    CGImageDestinationAddImage(dest, first, nil)
+    var rng = SystemRandomNumberGenerator()
+    for _ in 1..<frames {
+        var pixels = (0..<(width * height * 4)).map { _ in UInt8.random(in: 0...255, using: &rng) }
+        let ctx = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+    }
+    CGImageDestinationFinalize(dest)
+    return data as Data
+}
 
 /// Servidor de capas falso: responde só aos caminhos `/covers/nbr1-…` (únicos deste arquivo),
 /// contando requisições e bytes servidos por URL.
@@ -271,6 +320,46 @@ struct CoverURLOptimizerTests {
         await ImageCache.shared.prefetch(urlString: page, referer: nil)
         #expect(CoverStubProtocol.count(page) == 1)
         #expect(CoverStubProtocol.count(page.replacingOccurrences(of: "/s1600/", with: "/w360-rj/")) == 0)
+    }
+
+    @Test func animatedGIFCoverStopsAfterFirstFrame() async throws {
+        let gif = animatedGIF(frames: 12, width: 300, height: 450)
+        let url = "https://nbr1-gif.invalid/\(UUID().uuidString).gif"
+        ChunkedCoverProtocol.lock.withLock {
+            ChunkedCoverProtocol.body = gif
+            ChunkedCoverProtocol.delivered = 0
+        }
+        URLProtocol.registerClass(ChunkedCoverProtocol.self)
+        defer {
+            URLProtocol.unregisterClass(ChunkedCoverProtocol.self)
+            ImageDiskStore.shared.remove(url)
+        }
+
+        let data = try #require(await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail))
+        try await Task.sleep(for: .milliseconds(200))
+        let delivered = ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.delivered }
+        print("NBR1_GIF_BYTES arquivo=\(gif.count) baixado=\(delivered)")
+        // Antes vinha o arquivo inteiro; agora só o começo, com o quadro 0 inteiro.
+        #expect(delivered * 3 < gif.count)
+        #expect(data.count < gif.count)
+        #expect(CoverFingerprint.hash(data: data) == CoverFingerprint.hash(data: gif))
+        #expect(UIImage(data: data) != nil)
+    }
+
+    @Test func nonGIFCoversStillDownloadCompletely() async throws {
+        let png = coverArt(width: 900, height: 1350).pngData()!
+        let url = "https://nbr1-gif.invalid/\(UUID().uuidString).png"
+        ChunkedCoverProtocol.lock.withLock {
+            ChunkedCoverProtocol.body = png
+            ChunkedCoverProtocol.delivered = 0
+        }
+        URLProtocol.registerClass(ChunkedCoverProtocol.self)
+        defer {
+            URLProtocol.unregisterClass(ChunkedCoverProtocol.self)
+            ImageDiskStore.shared.remove(url)
+        }
+        let data = await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail)
+        #expect(data == png)
     }
 
     // MARK: - Impressão digital
