@@ -99,6 +99,11 @@ struct NBRLiveBenchmark {
         }
 
         let searchQuery = env["NBR_QUERY"] ?? loadedManifest?.searchQuery ?? "solo leveling"
+        let catalogSourceID = env["NBR_CATALOG_SOURCE"]
+        let catalogSources = SourceRouter.shared.catalogSources(for: filter).map(\.id).sorted()
+        if let catalogSourceID {
+            try #require(catalogSources.contains(catalogSourceID), "Fonte fora do catálogo deste cenário")
+        }
         let manifestMode: String
         if loadedManifest != nil {
             manifestMode = pinCovers ? "read+pin-covers" : "read"
@@ -120,7 +125,7 @@ struct NBRLiveBenchmark {
             settleQuietSeconds: settleQuietSeconds,
             settleMaxSeconds: settleMaxSeconds,
             manifestMode: manifestMode,
-            catalogSources: SourceRouter.shared.catalogSources(for: filter).map(\.id).sorted()
+            catalogSources: catalogSourceID.map { [$0] } ?? catalogSources
         )
 
         var phases: [NBRBenchmarkPhase] = []
@@ -131,7 +136,7 @@ struct NBRLiveBenchmark {
 
         let p1 = await measure("1-explorar") {
             let coversOverride = pinCovers ? (loadedManifest?.exploreCovers ?? []) : []
-            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride)
+            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride, sourceID: catalogSourceID)
             explored = result.works
             pinnedExploreCovers = result.loadedCovers
             return result.workload
@@ -139,7 +144,7 @@ struct NBRLiveBenchmark {
         phases.append(p1)
 
         let p2 = await measure("2-buscar") {
-            let result = await browse(feed, mode: .search(searchQuery), target: 20, pinnedCovers: [])
+            let result = await browse(feed, mode: .search(searchQuery), target: 20, pinnedCovers: [], sourceID: catalogSourceID)
             found = result.works
             return result.workload
         }
@@ -185,7 +190,7 @@ struct NBRLiveBenchmark {
         var reopened: [UnifiedWork] = []
         let p6 = await measure("6-reabrir-explorar") {
             let coversOverride = pinCovers ? (loadedManifest?.exploreCovers ?? []) : []
-            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride)
+            let result = await browse(feed, mode: .popular, target: 60, pinnedCovers: coversOverride, sourceID: catalogSourceID)
             reopened = result.works
             return result.workload
         }
@@ -413,9 +418,10 @@ struct NBRLiveBenchmark {
         _ feed: CatalogFeed,
         mode: CatalogFeed.Mode,
         target: Int,
-        pinnedCovers: [PinnedCover]
+        pinnedCovers: [PinnedCover],
+        sourceID: String?
     ) async -> BrowseOutcome {
-        feed.reset(filter: filter, mode: mode)
+        feed.reset(filter: filter, mode: mode, sourceId: sourceID)
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(60)
         while clock.now < deadline, feed.works.count < target, !feed.isExhausted {
