@@ -22,7 +22,7 @@ public final class KeyoappV2Source: ThemeSource, MangaSource {
     func parseRecent(_ doc: HTMLDocument) -> [SourceMangaItem] {
         doc.select("//article[\(cls("ru-card"))]").compactMap { card in
             guard let link = card.first(".//h2[\(cls("ru-title"))]/a"), let href = link.absAttr("href") else { return nil }
-            var result = item(remoteUrl: storedPath(href), title: link.text, cover: card.first(".//img[\(cls("ru-cover-img"))]")?.imageURL)
+            var result = item(remoteUrl: storedPath(href), title: link.text, cover: card.first(".//img[\(cls("ru-cover-img"))]")?.coverImageURL)
             let rows = card.select(".//a[\(cls("ru-row"))]")
             if let newest = rows.first(where: { !($0.attr("class") ?? "").contains("ru-row--paid") }) ?? rows.first {
                 result.latestChapterName = newest.first(".//*[\(cls("ru-ch"))]")?.text.nilIfEmpty
@@ -42,7 +42,7 @@ public final class KeyoappV2Source: ThemeSource, MangaSource {
             if card.first(".//*[translate(@data-type, 'NOVEL', 'novel')='novel']") != nil { return nil }
             if card.select(".//span").contains(where: { $0.ownText.lowercased() == "novel" }) { return nil }
             guard let href = card.absAttr("href"), let title = card.first(".//h2")?.text.nilIfEmpty else { return nil }
-            return item(remoteUrl: storedPath(href), title: title, cover: card.first(".//img")?.imageURL)
+            return item(remoteUrl: storedPath(href), title: title, cover: card.first(".//img")?.coverImageURL)
         }
         return SourceMangaPage(items: items, hasNextPage: (root["has_more"] as? Bool) == true)
     }
