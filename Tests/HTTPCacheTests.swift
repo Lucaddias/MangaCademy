@@ -29,7 +29,7 @@ private final class FakeSourceServer: URLProtocol, @unchecked Sendable {
         let headers = request.allHTTPHeaderFields ?? [:]
         let version = Self.lock.withLock { Self.versions[path, default: 1] }
         let body = Data(("<html>\(path) v\(version) " + String(repeating: "x", count: 20_000) + "</html>").utf8)
-        var fields = ["Content-Type": "text/html", "Cache-Control": "private, no-store"]
+        var fields = ["Content-Type": "text/html", "Cache-Control": "public, max-age=600"]
         var status = 200
         var payload = body
 
@@ -37,6 +37,23 @@ private final class FakeSourceServer: URLProtocol, @unchecked Sendable {
         case "/etag":
             fields["ETag"] = "\"v\(version)\""
             if headers["If-None-Match"] == "\"v\(version)\"" { status = 304; payload = Data() }
+        case "/no-store", "/vary-star", "/set-cookie", "/no-cache", "/304-no-store":
+            fields["ETag"] = "\"v\(version)\""
+            if headers["If-None-Match"] == "\"v\(version)\"" { status = 304; payload = Data() }
+            switch path {
+            case "/no-store": fields["Cache-Control"] = "PUBLIC, No-Store"
+            case "/vary-star": fields["Vary"] = "Accept-Encoding, *"
+            case "/set-cookie": fields["Set-Cookie"] = "session=fixture; Path=/; Secure"
+            case "/no-cache": fields["Cache-Control"] = "public, max-age=600, no-cache"
+            case "/304-no-store" where status == 304: fields["Cache-Control"] = "no-store"
+            default: break
+            }
+        case "/short-max-age":
+            fields["Cache-Control"] = "max-age=60"
+            fields["Age"] = "50"
+        case "/expired":
+            fields["Cache-Control"] = nil
+            fields["Expires"] = "Wed, 02 Dec 2026 10:00:00 GMT"
         case "/last-modified":
             let stamp = "Wed, 0\(version) Dec 2026 10:00:00 GMT"
             fields["Last-Modified"] = stamp
@@ -79,10 +96,13 @@ struct HTTPCacheTests {
     private let clock = TestClock()
     private let base = "https://nbr3-cache.invalid"
 
-    private func makeClient(directory: URL? = nil) -> HTTPClient {
+    private func makeClient(directory: URL? = nil, cookies: [HTTPCookie] = []) -> HTTPClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeSourceServer.self]
         config.urlCache = nil
+        for cookie in cookies {
+            config.httpCookieStorage?.setCookie(cookie)
+        }
         let clock = clock
         return HTTPClient(configuration: config, responseCache: HTTPResponseCache(directory: directory, now: { clock.now }))
     }
@@ -227,6 +247,90 @@ struct HTTPCacheTests {
         #expect(second == first)
         #expect(log.notModified == 1)
         #expect(log.bodyBytes == first.count)
+    }
+
+    @Test func cacheRestrictionsPreventStorage() async throws {
+        let paths = ["/no-store", "/vary-star", "/set-cookie"]
+        reset("/no-store", "/vary-star", "/set-cookie")
+        let client = makeClient()
+        for p in paths {
+            let (first, _) = try await client.data(base + p)
+            let (second, _) = try await client.data(base + p)
+            let log = FakeSourceServer.log(p)
+            #expect(second == first)
+            #expect(log.requests == 2)
+            #expect(log.bodyBytes == first.count * 2)
+            #expect(log.lastHeaders["If-None-Match"] == nil)
+        }
+    }
+
+    @Test func authorizationCookieAndRequestNoStoreBypassCache() async throws {
+        let client = makeClient()
+        for headers in [
+            ["Authorization": "Bearer fixture"],
+            ["Cookie": "session=fixture"],
+            ["Cache-Control": "no-store"]
+        ] {
+            let p = "/plain-\(UUID().uuidString)"
+            _ = try await client.data(base + p, headers: headers)
+            _ = try await client.data(base + p, headers: headers)
+            #expect(FakeSourceServer.log(p).requests == 2)
+        }
+    }
+
+    @Test func automaticallyAttachedCookieBypassesCache() async throws {
+        let cookie = try #require(HTTPCookie(properties: [
+            .name: "session", .value: "fixture", .domain: "nbr3-cache.invalid", .path: "/"
+        ]))
+        let client = makeClient(cookies: [cookie])
+        let p = "/plain-\(UUID().uuidString)"
+        _ = try await client.data(base + p)
+        _ = try await client.data(base + p)
+        #expect(FakeSourceServer.log(p).requests == 2)
+    }
+
+    @Test func noCacheRevalidatesEveryTimeWithoutDownloadingBody() async throws {
+        reset("/no-cache")
+        let client = makeClient()
+        let (first, _) = try await client.data(base + "/no-cache")
+        let (second, _) = try await client.data(base + "/no-cache")
+        let (third, _) = try await client.data(base + "/no-cache")
+        let log = FakeSourceServer.log("/no-cache")
+        #expect(second == first)
+        #expect(third == first)
+        #expect(log.requests == 3)
+        #expect(log.notModified == 2)
+        #expect(log.bodyBytes == first.count)
+    }
+
+    @Test func serverFreshnessAndAgeCapTheWindow() async throws {
+        reset("/short-max-age", "/expired")
+        let client = makeClient()
+        _ = try await client.data(base + "/short-max-age")
+        clock.advance(9)
+        _ = try await client.data(base + "/short-max-age")
+        #expect(FakeSourceServer.log("/short-max-age").requests == 1)
+        clock.advance(2)
+        _ = try await client.data(base + "/short-max-age")
+        #expect(FakeSourceServer.log("/short-max-age").requests == 2)
+        _ = try await client.data(base + "/expired")
+        _ = try await client.data(base + "/expired")
+        #expect(FakeSourceServer.log("/expired").requests == 2)
+    }
+
+    @Test func noStoreOnNotModifiedRetriesWithoutValidators() async throws {
+        reset("/304-no-store")
+        let client = makeClient()
+        let (first, _) = try await client.data(base + "/304-no-store")
+        let (second, _) = try await HTTPClient.$cacheMode.withValue(.revalidate) {
+            try await client.data(base + "/304-no-store")
+        }
+        let log = FakeSourceServer.log("/304-no-store")
+        #expect(second == first)
+        #expect(log.requests == 3)
+        #expect(log.notModified == 1)
+        #expect(log.bodyBytes == first.count * 2)
+        #expect(log.lastHeaders["If-None-Match"] == nil)
     }
 
     @Test func libraryUpdateModes() {

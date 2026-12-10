@@ -12,20 +12,20 @@ public enum HTTPCacheMode: Sendable {
 
 /// Cache próprio das respostas HTML/JSON das fontes.
 ///
-/// O `URLCache` não serve: esses sites costumam mandar `Cache-Control: no-store/private`
-/// e ele simplesmente não guarda nada. Aqui guardamos o corpo com o ETag/Last-Modified e a hora
-/// em que foi validado, para (1) não repetir a mesma requisição por alguns minutos e
-/// (2) depois disso perguntar ao servidor "mudou?" e receber um 304 vazio quando não mudou.
+/// Guarda respostas públicas elegíveis com seus validadores. A janela de frescor do
+/// app é limitada pelas diretivas do servidor. Respostas vencidas são revalidadas
+/// para economizar o corpo quando o servidor devolve 304.
 public final class HTTPResponseCache: @unchecked Sendable {
     public static let shared = HTTPResponseCache(directory: defaultDirectory)
 
-    struct Entry: Codable, Sendable {
+    struct Entry: Codable, Sendable, Equatable {
         var finalURL: String
         var body: Data
         var etag: String?
         var lastModified: String?
-        /// Última vez que o servidor confirmou este corpo (200 ou 304).
-        var validatedAt: Date
+        var cacheControl: String?
+        var expires: String?
+        var freshUntil: Date
 
         var hasValidators: Bool { etag != nil || lastModified != nil }
     }
@@ -59,8 +59,7 @@ public final class HTTPResponseCache: @unchecked Sendable {
         }
     }
 
-    /// Chave: método, URL e todos os cabeçalhos pedidos (User-Agent, Referer, Accept, token…),
-    /// para que variações da mesma URL nunca se misturem.
+    /// Inclui os cabeçalhos explícitos de seleção da representação, como Accept e Referer.
     static func key(for request: URLRequest) -> String {
         var text = "\(request.httpMethod ?? "GET") \(request.url?.absoluteString ?? "")"
         for (name, value) in (request.allHTTPHeaderFields ?? [:]).sorted(by: { $0.key.lowercased() < $1.key.lowercased() }) {
@@ -70,37 +69,27 @@ public final class HTTPResponseCache: @unchecked Sendable {
     }
 
     func entry(for key: String) -> Entry? {
-        if let hit = lock.withLock({ memory[key] }) { return hit }
-        guard let file = fileURL(for: key),
-              let data = try? Data(contentsOf: file),
-              let entry = try? PropertyListDecoder().decode(Entry.self, from: data) else { return nil }
-        lock.withLock { remember(entry, for: key) }
-        return entry
+        lock.withLock { lookup(key) }
     }
 
     func store(_ entry: Entry, for key: String) {
-        guard entry.body.count <= Self.maxBodyBytes else { return }
-        let shouldTrim: Bool = lock.withLock {
-            remember(entry, for: key)
-            storesSinceTrim += 1
-            if storesSinceTrim >= 40 { storesSinceTrim = 0; return true }
-            return false
-        }
-        guard let file = fileURL(for: key) else { return }
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .binary
-        if let data = try? encoder.encode(entry) {
-            try? data.write(to: file, options: .atomic)
-        }
-        if shouldTrim { trimDisk() }
+        lock.withLock { write(entry, for: key) }
     }
 
-    /// O servidor respondeu 304: o corpo guardado continua valendo a partir de agora.
-    func markValidated(_ key: String) -> Entry? {
-        guard var entry = entry(for: key) else { return nil }
-        entry.validatedAt = now()
-        store(entry, for: key)
-        return entry
+    /// Um 304 só pode atualizar a entrada usada para enviar os validadores.
+    func revalidate(_ entry: Entry?, for key: String, matching previous: Entry) {
+        lock.withLock {
+            guard lookup(key) == previous else { return }
+            if let entry {
+                write(entry, for: key)
+            } else {
+                delete(key)
+            }
+        }
+    }
+
+    func remove(_ key: String) {
+        lock.withLock { delete(key) }
     }
 
     public func removeAll() {
@@ -108,10 +97,47 @@ public final class HTTPResponseCache: @unchecked Sendable {
             memory = [:]
             memoryOrder = []
             memoryBytes = 0
+            storesSinceTrim = 0
+            guard let directory else { return }
+            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        guard let directory else { return }
-        try? FileManager.default.removeItem(at: directory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    private func lookup(_ key: String) -> Entry? {
+        if let hit = memory[key] { return hit }
+        guard let file = fileURL(for: key),
+              let data = try? Data(contentsOf: file),
+              let entry = try? PropertyListDecoder().decode(Entry.self, from: data) else { return nil }
+        remember(entry, for: key)
+        return entry
+    }
+
+    private func write(_ entry: Entry, for key: String) {
+        guard entry.body.count <= Self.maxBodyBytes else {
+            delete(key)
+            return
+        }
+        remember(entry, for: key)
+        guard let file = fileURL(for: key) else { return }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(entry) {
+            try? data.write(to: file, options: .atomic)
+        }
+        storesSinceTrim += 1
+        if storesSinceTrim >= 40 {
+            storesSinceTrim = 0
+            trimDisk()
+        }
+    }
+
+    private func delete(_ key: String) {
+        memoryOrder.removeAll { $0 == key }
+        memoryBytes -= memory.removeValue(forKey: key)?.body.count ?? 0
+        if let file = fileURL(for: key) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     private func fileURL(for key: String) -> URL? {
