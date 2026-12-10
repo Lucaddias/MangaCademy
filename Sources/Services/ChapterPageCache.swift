@@ -42,7 +42,8 @@ public final class ChapterPageCache: @unchecked Sendable {
         SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private func folder(for key: String) -> URL { directory.appendingPathComponent(key, isDirectory: true) }
-    private func file(for url: String, key: String) -> URL { folder(for: key).appendingPathComponent(Self.hex(url)) }
+    /// Nome estável: a mesma página vinda de outro servidor do MangaDex@Home cai no mesmo arquivo.
+    private func file(for url: String, key: String) -> URL { folder(for: key).appendingPathComponent(Self.hex(ImageCacheKey.stable(url))) }
 
     /// Registro é apenas em memória, sem operações de disco na thread do leitor.
     public func assign(urls: [String], to key: String) {

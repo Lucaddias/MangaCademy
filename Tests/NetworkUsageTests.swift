@@ -197,7 +197,12 @@ struct NBRLiveBenchmark {
         let byLanguage = state.chaptersByLanguage
         let chapters = byLanguage.first { LanguageCode.base($0.key) == "pt" }?.value ?? state.chapters
         guard let chapter = chapters.min(by: { $0.chapterNumber < $1.chapterNumber }) ?? chapters.first,
-              let pages = try? await ChapterPageProvider.pages(for: chapter, mangaId: "nbr-benchmark") else { return }
+              let pages = try? await ChapterPageProvider.pages(
+                for: chapter,
+                mangaId: "nbr-benchmark",
+                // NBR_DATA_SAVER=1 mede o mesmo cenário com a Economia de dados ligada.
+                dataSaver: ProcessInfo.processInfo.environment["NBR_DATA_SAVER"] == "1"
+              ) else { return }
         for index in pages.indices.prefix(count) {
             let page = pages[index]
             _ = await ImageCache.shared.loadForDisplay(urlString: page.imageUrl, referer: page.referer, maxPixelWidth: 1290, cropBorders: false)

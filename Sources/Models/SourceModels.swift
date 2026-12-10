@@ -143,13 +143,22 @@ public struct SourcePageItem: Identifiable, Hashable, Sendable {
     public let height: Int?
     /// Referer exigido por alguns sites para servir as imagens (proteção contra hotlink).
     public let referer: String?
+    /// Versão mais leve da mesma página, quando a fonte oferece (MangaDex `data-saver`).
+    public let dataSaverUrl: String?
 
-    public init(pageNumber: Int, imageUrl: String, width: Int? = nil, height: Int? = nil, referer: String? = nil) {
+    public init(pageNumber: Int, imageUrl: String, width: Int? = nil, height: Int? = nil, referer: String? = nil, dataSaverUrl: String? = nil) {
         self.id = pageNumber
         self.pageNumber = pageNumber
         self.imageUrl = imageUrl
         self.width = width
         self.height = height
         self.referer = referer
+        self.dataSaverUrl = dataSaverUrl
+    }
+
+    /// A página na versão leve (se houver), para o modo Economia de dados do leitor.
+    public var preferringDataSaver: SourcePageItem {
+        guard let dataSaverUrl, dataSaverUrl != imageUrl else { return self }
+        return SourcePageItem(pageNumber: pageNumber, imageUrl: dataSaverUrl, width: width, height: height, referer: referer, dataSaverUrl: nil)
     }
 }

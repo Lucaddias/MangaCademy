@@ -311,8 +311,16 @@ public final class MangaDexSource: LanguageScopedSource {
             throw HTTPError.parse("as páginas do MangaDex")
         }
         let files = chapter["data"] as? [String] ?? []
+        // `dataSaver` traz as mesmas páginas recomprimidas (bem menores); o leitor usa no modo
+        // Economia de dados. Só vale se a lista bate página a página com a original.
+        let saver = chapter["dataSaver"] as? [String] ?? []
+        let hasSaver = saver.count == files.count
         return files.enumerated().map { index, file in
-            SourcePageItem(pageNumber: index + 1, imageUrl: "\(server)/data/\(hash)/\(file)")
+            SourcePageItem(
+                pageNumber: index + 1,
+                imageUrl: "\(server)/data/\(hash)/\(file)",
+                dataSaverUrl: hasSaver ? "\(server)/data-saver/\(hash)/\(saver[index])" : nil
+            )
         }
     }
 }

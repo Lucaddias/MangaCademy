@@ -412,7 +412,8 @@ enum SourceResponseNormalizer {
                     imageUrl: imgUrl,
                     width: raw.width,
                     height: raw.height,
-                    referer: raw.referer?.trimmed.nilIfEmpty ?? defaultReferer
+                    referer: raw.referer?.trimmed.nilIfEmpty ?? defaultReferer,
+                    dataSaverUrl: raw.dataSaverUrl?.trimmed.nilIfEmpty
                 )
             )
         }

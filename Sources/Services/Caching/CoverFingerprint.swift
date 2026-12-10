@@ -16,7 +16,16 @@ public final class ImageDiskStore: @unchecked Sendable {
     public let chapters: ChapterPageCache
     private let fm = FileManager.default
     private let inFlightLock = NSLock()
-    private var inFlight: [String: Task<Data?, Never>] = [:]
+    private var inFlight: [String: InFlight] = [:]
+
+    /// Download em andamento e quantos ainda esperam por ele. Quem pode desistir (leitor,
+    /// pré-carga) conta em `interested`; quem não pode (capas) fixa o download até o fim.
+    private final class InFlight {
+        let id = UUID()
+        var task: Task<Data?, Never>?
+        var interested = 0
+        var pinned = false
+    }
 
     public init(directory: URL? = nil, coverLimit: Int64 = 150 * 1024 * 1024, chapters: ChapterPageCache = .shared) {
         let base = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -29,7 +38,7 @@ public final class ImageDiskStore: @unchecked Sendable {
 
     /// Chave estável entre execuções (`hashValue` muda a cada abertura do app).
     public func path(for urlString: String) -> URL {
-        let digest = SHA256.hash(data: Data(urlString.utf8))
+        let digest = SHA256.hash(data: Data(ImageCacheKey.stable(urlString).utf8))
         return directory.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
     }
 
@@ -48,13 +57,13 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     private func inFlightKey(urlString: String, referer: String?) -> String {
-        "\(urlString)\n\(referer ?? "")"
+        "\(ImageCacheKey.stable(urlString))\n\(referer ?? "")"
     }
 
     public func remove(_ urlString: String) {
         let thumbnailKey = Self.storageKey(urlString, variant: .coverThumbnail)
         inFlightLock.withLock {
-            let prefixes = [urlString + "\n", thumbnailKey + "\n"]
+            let prefixes = [urlString, thumbnailKey].map { inFlightKey(urlString: $0, referer: nil) }
             inFlight = inFlight.filter { entry in !prefixes.contains(where: entry.key.hasPrefix) }
         }
         try? fm.removeItem(at: path(for: urlString))
@@ -112,34 +121,47 @@ public final class ImageDiskStore: @unchecked Sendable {
 
     /// Miniaturas e quadros de GIF ficam separados dos arquivos originais.
     public static func storageKey(_ urlString: String, variant: ImageVariant) -> String {
-        variant == .coverThumbnail ? urlString + "#miniatura" : urlString
+        variant == .coverThumbnail ? ImageCacheKey.stable(urlString) + "#miniatura" : urlString
     }
 
     /// Baixa (ou lê do disco) os bytes de uma imagem. Coalesce requisições concorrentes da mesma URL.
     /// Capas pedem a miniatura do servidor quando há e voltam à original se ela falhar.
-    public func fetch(urlString: String, referer: String?, variant: ImageVariant = .original) async -> Data? {
+    ///
+    /// Com `cancellable`, cancelar a tarefa de quem chamou retira o seu interesse; quando
+    /// ninguém mais espera pelo download (nem uma capa, que nunca desiste), a requisição é
+    /// cancelada de verdade e para de gastar dados. Sem ele, o download vai até o fim mesmo
+    /// que quem pediu desista (comportamento das capas).
+    public func fetch(
+        urlString: String, referer: String?, variant: ImageVariant = .original, cancellable: Bool = false
+    ) async -> Data? {
         let registration = chapters.registration(for: urlString)
         let usesThumbnail = registration == nil && variant == .coverThumbnail
         let storageKey = usesThumbnail ? Self.storageKey(urlString, variant: variant) : urlString
-        if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) { return cached }
+        func cachedData() -> Data? {
+            data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil)
+        }
+        if let cached = cachedData() { return cached }
         guard let url = URL(string: urlString) else { return nil }
         // Páginas baixadas e da Fonte Local já estão no aparelho.
         if url.isFileURL { return try? Data(contentsOf: url) }
+        if cancellable && Task.isCancelled { return nil }
         let thumbnail = usesThumbnail
             ? CoverURLOptimizer.thumbnail(for: urlString).flatMap(URL.init(string:)) : nil
         let category: NetworkCategory = registration == nil ? .cover : .page
         let key = inFlightKey(urlString: storageKey, referer: referer)
-        let task: Task<Data?, Never> = inFlightLock.withLock {
+        let entry: InFlight? = inFlightLock.withLock {
             if let existing = inFlight[key] {
+                if cancellable { existing.interested += 1 } else { existing.pinned = true }
                 return existing
             }
-            if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) {
-                return Task<Data?, Never> { cached }
-            }
-            let newTask = Task.detached(priority: .userInitiated) { [self] () -> Data? in
+            if cachedData() != nil { return nil }
+            let entry = InFlight()
+            if cancellable { entry.interested = 1 } else { entry.pinned = true }
+            let id = entry.id
+            entry.task = Task.detached(priority: .userInitiated) { [self] () -> Data? in
                 defer {
                     self.inFlightLock.withLock {
-                        _ = self.inFlight.removeValue(forKey: key)
+                        if self.inFlight[key]?.id == id { self.inFlight.removeValue(forKey: key) }
                     }
                 }
                 if let thumbnail {
@@ -162,10 +184,28 @@ public final class ImageDiskStore: @unchecked Sendable {
                 }
                 return data
             }
-            inFlight[key] = newTask
-            return newTask
+            inFlight[key] = entry
+            return entry
         }
-        return await task.value
+        // Outra chamada terminou de gravar entre a primeira olhada no disco e o lock.
+        guard let entry, let task = entry.task else { return cachedData() }
+        guard cancellable else { return await task.value }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            self.release(entry, key: key)
+        }
+    }
+
+    /// Quem podia desistir desistiu: sem mais ninguém esperando, cancela a requisição.
+    private func release(_ entry: InFlight, key: String) {
+        let task: Task<Data?, Never>? = inFlightLock.withLock {
+            entry.interested -= 1
+            guard entry.interested <= 0, !entry.pinned else { return nil }
+            if inFlight[key]?.id == entry.id { inFlight.removeValue(forKey: key) }
+            return entry.task
+        }
+        task?.cancel()
     }
 
     private static func download(
@@ -225,6 +265,24 @@ public final class ImageDiskStore: @unchecked Sendable {
     static func isImage(_ data: Data) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
         return CGImageSourceGetCount(source) > 0
+    }
+}
+
+/// Chave do cache de imagens que não muda entre aberturas do mesmo capítulo.
+public enum ImageCacheKey {
+    /// O MangaDex@Home entrega cada capítulo por um servidor diferente a cada consulta
+    /// (`https://<nó>.mangadex.network/...`): o arquivo é o mesmo, então a chave ignora o servidor
+    /// para a página já baixada ser reaproveitada sem ir à rede.
+    public static func stable(_ urlString: String) -> String {
+        guard let url = URL(string: urlString), let host = url.host?.lowercased(),
+              host.hasSuffix(".mangadex.network") || host == "uploads.mangadex.org" else { return urlString }
+        let path = url.path
+        for marker in ["/data-saver/", "/data/"] {
+            if let range = path.range(of: marker) {
+                return "mangadex-home:" + path[range.lowerBound...]
+            }
+        }
+        return urlString
     }
 }
 

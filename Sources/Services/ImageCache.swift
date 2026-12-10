@@ -99,7 +99,8 @@ extension ImageCache {
     public func loadForDisplay(urlString: String, referer: String?, maxPixelWidth: Int, cropBorders: Bool) async -> ReaderImage? {
         let key = NSString(string: "\(urlString)#\(maxPixelWidth)#\(cropBorders)")
         if let box = Self.displayCache.object(forKey: key) { return box.value }
-        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer) else { return nil }
+        // A página que saiu da tela antes de chegar desiste do download (se ninguém mais o espera).
+        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true) else { return nil }
         let result = await Task.detached(priority: .userInitiated) {
             Self.decode(data, maxPixelWidth: maxPixelWidth, cropBorders: cropBorders)
         }.value
@@ -110,9 +111,10 @@ extension ImageCache {
         return result
     }
 
-    /// Só baixa para o disco (pré-carregamento), sem decodificar.
+    /// Só baixa para o disco (pré-carregamento), sem decodificar. Cancelar a tarefa cancela o
+    /// download, salvo se outra tela ainda espera pela mesma imagem.
     public func prefetch(urlString: String, referer: String?) async {
-        _ = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer)
+        _ = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true)
     }
 
     nonisolated static func decode(_ data: Data, maxPixelWidth: Int, cropBorders: Bool) -> ReaderImage? {

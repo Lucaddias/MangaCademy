@@ -24,16 +24,22 @@ public final class HTTPClient {
 
     private let session: URLSession
 
-    /// `protocolClasses` só para testes: respostas falsas sem registrar `URLProtocol` global.
-    public init(protocolClasses: [AnyClass] = []) {
-        let config = URLSessionConfiguration.default
-        if !protocolClasses.isEmpty { config.protocolClasses = protocolClasses + (config.protocolClasses ?? []) }
+    /// `configuration` permite aos testes trocar a rede por um `URLProtocol` falso.
+    public init(configuration: URLSessionConfiguration = .default) {
+        let config = configuration
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40
         config.httpMaximumConnectionsPerHost = 4
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
         session = URLSession(configuration: config)
+    }
+
+    /// Injeta protocolos de teste sem registrá-los globalmente.
+    public convenience init(protocolClasses: [AnyClass]) {
+        let config = URLSessionConfiguration.default
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
+        self.init(configuration: config)
     }
 
     public func data(

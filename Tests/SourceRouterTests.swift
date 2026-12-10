@@ -498,7 +498,7 @@ struct SourceRouterTests {
                 hasNextPage: false
             )
         }
-        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+        let router = SourceRouter(definitions: [definition(id: sourceId, name: "Mixed Test", contentWarning: "MIXED")],
                                   defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
         let vm = SourceBrowseViewModel(source: try #require(router.getSource(id: sourceId)))
         vm.loadMore()
@@ -527,7 +527,7 @@ struct SourceRouterTests {
             unclassified.isConfirmedNonAdult = false
             return SourceMangaPage(items: [unclassified], hasNextPage: true)
         }
-        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+        let router = SourceRouter(definitions: [definition(id: sourceId, name: "Mixed Test", contentWarning: "MIXED")],
                                   defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
         let feed = CatalogFeed(testSources: [try #require(router.getSource(id: sourceId))])
         var observedItems: [String] = []

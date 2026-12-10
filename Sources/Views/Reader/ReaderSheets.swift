@@ -199,6 +199,15 @@ struct ReaderSettingsSheet: View {
                 }
 
                 Section {
+                    Picker("Economia de dados", selection: diagnosticBinding($settings.dataSaver, "reader_sheets_data_saver")) {
+                        ForEach(DataSaverMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .diagnosticControl("reader_sheets_data_saver")
+                } footer: {
+                    Text("Usa imagens mais leves quando a fonte oferece (MangaDex) e pré-carrega menos páginas. Vale a partir do próximo capítulo aberto.")
+                }
+
+                Section {
                     Toggle("Modo anônimo", isOn: $incognito)
                 } footer: {
                     Text("Enquanto ligado, nada vai para o histórico e o progresso não é salvo.")
