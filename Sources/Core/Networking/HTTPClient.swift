@@ -35,6 +35,13 @@ public final class HTTPClient {
         session = URLSession(configuration: config)
     }
 
+    /// Injeta protocolos de teste sem registrá-los globalmente.
+    public convenience init(protocolClasses: [AnyClass]) {
+        let config = URLSessionConfiguration.default
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
+        self.init(configuration: config)
+    }
+
     public func data(
         _ urlString: String,
         method: String = "GET",

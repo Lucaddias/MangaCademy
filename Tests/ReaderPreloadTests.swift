@@ -138,7 +138,7 @@ struct ReaderPreloadTests {
         defer { stub.end() }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SlowImageProtocol.self] + (config.protocolClasses ?? [])
-        let source = MangaDexSource(http: HTTPClient(configuration: config), api: stub.url(""))
+        let source = MangaDexSource(api: stub.url(""), http: HTTPClient(configuration: config))
 
         let pages = try await source.fetchPages(chapterRemoteUrl: "chapter-1", mangaRemoteUrl: "/m")
         #expect(pages.count == 3)

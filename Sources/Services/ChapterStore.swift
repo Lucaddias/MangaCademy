@@ -212,6 +212,57 @@ enum ChapterStore {
         return newIds
     }
 
+    /// Insere capítulos de uma lista recente ao redor dos capítulos já salvos.
+    /// Mantém a ordem relativa das entradas antigas, inclusive as que não vieram na lista.
+    nonisolated static func alignPartialOrder(_ items: [SourceChapterItem], existing: [Chapter]) -> [SourceChapterItem] {
+        func key(_ sourceId: String?, _ remoteUrl: String) -> String {
+            Chapter.storageId(mangaId: "", sourceId: sourceId, remoteUrl: remoteUrl)
+        }
+        let saved = existing.sorted { ($0.orderIndex, $0.id) < ($1.orderIndex, $1.id) }
+        let offsets = Dictionary(saved.enumerated().map { (key($1.sourceId, $1.remoteUrl), $0) }, uniquingKeysWith: { first, _ in first })
+        var insertions: [Int: [SourceChapterItem]] = [:]
+        var pending: [SourceChapterItem] = []
+        var previous: Int?
+        for item in items {
+            if let offset = offsets[key(item.sourceId, item.remoteUrl)] {
+                insertions[offset, default: []].append(contentsOf: pending)
+                pending.removeAll(keepingCapacity: true)
+                previous = offset
+            } else {
+                pending.append(item)
+            }
+        }
+        let tail = previous.map { $0 + 1 } ?? 0
+        insertions[tail, default: []].append(contentsOf: pending)
+
+        var resolved: [String: Int] = [:]
+        var cursor = (saved.first?.orderIndex ?? 0) - (insertions[0]?.count ?? 0)
+        for (offset, record) in saved.enumerated() {
+            let new = insertions[offset] ?? []
+            cursor = max(cursor, record.orderIndex - new.count)
+            for item in new {
+                resolved[key(item.sourceId, item.remoteUrl)] = cursor
+                cursor += 1
+            }
+            record.orderIndex = max(cursor, record.orderIndex)
+            resolved[key(record.sourceId, record.remoteUrl)] = record.orderIndex
+            cursor = record.orderIndex + 1
+        }
+        for item in insertions[saved.count] ?? [] {
+            resolved[key(item.sourceId, item.remoteUrl)] = cursor
+            cursor += 1
+        }
+        return items.map { reordered($0, resolved[key($0.sourceId, $0.remoteUrl)] ?? $0.orderIndex) }
+    }
+
+    private nonisolated static func reordered(_ item: SourceChapterItem, _ orderIndex: Int) -> SourceChapterItem {
+        SourceChapterItem(
+            remoteUrl: item.remoteUrl, name: item.name, chapterNumber: item.chapterNumber, orderIndex: orderIndex,
+            scanlator: item.scanlator, uploadDate: item.uploadDate, language: item.language,
+            sourceId: item.sourceId, mangaRemoteUrl: item.mangaRemoteUrl
+        )
+    }
+
     /// Números usados para ordenar a biblioteca e prever o próximo capítulo.
     nonisolated static func refreshStats(manga: Manga, records: [Chapter], now: Date = Date()) {
         let language = manga.preferredLanguage ?? mostCommonLanguage(records)

@@ -61,11 +61,13 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     public func remove(_ urlString: String) {
+        let thumbnailKey = Self.storageKey(urlString, variant: .coverThumbnail)
         inFlightLock.withLock {
-            let prefix = "\(ImageCacheKey.stable(urlString))\n"
-            inFlight = inFlight.filter { !$0.key.hasPrefix(prefix) }
+            let prefixes = [urlString, thumbnailKey].map { inFlightKey(urlString: $0, referer: nil) }
+            inFlight = inFlight.filter { entry in !prefixes.contains(where: entry.key.hasPrefix) }
         }
         try? fm.removeItem(at: path(for: urlString))
+        try? fm.removeItem(at: path(for: thumbnailKey))
     }
 
     /// Apaga capas e páginas lidas (os downloads ficam).
@@ -117,26 +119,42 @@ public final class ImageDiskStore: @unchecked Sendable {
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
+    /// Miniaturas e quadros de GIF ficam separados dos arquivos originais.
+    public static func storageKey(_ urlString: String, variant: ImageVariant) -> String {
+        variant == .coverThumbnail ? ImageCacheKey.stable(urlString) + "#miniatura" : urlString
+    }
+
     /// Baixa (ou lê do disco) os bytes de uma imagem. Coalesce requisições concorrentes da mesma URL.
+    /// Capas pedem a miniatura do servidor quando há e voltam à original se ela falhar.
     ///
     /// Com `cancellable`, cancelar a tarefa de quem chamou retira o seu interesse; quando
     /// ninguém mais espera pelo download (nem uma capa, que nunca desiste), a requisição é
     /// cancelada de verdade e para de gastar dados. Sem ele, o download vai até o fim mesmo
     /// que quem pediu desista (comportamento das capas).
-    public func fetch(urlString: String, referer: String?, cancellable: Bool = false) async -> Data? {
+    public func fetch(
+        urlString: String, referer: String?, variant: ImageVariant = .original, cancellable: Bool = false
+    ) async -> Data? {
         let registration = chapters.registration(for: urlString)
-        if let cached = data(for: urlString) { return cached }
+        let usesThumbnail = registration == nil && variant == .coverThumbnail
+        let storageKey = usesThumbnail ? Self.storageKey(urlString, variant: variant) : urlString
+        func cachedData() -> Data? {
+            data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil)
+        }
+        if let cached = cachedData() { return cached }
         guard let url = URL(string: urlString) else { return nil }
         // Páginas baixadas e da Fonte Local já estão no aparelho.
         if url.isFileURL { return try? Data(contentsOf: url) }
         if cancellable && Task.isCancelled { return nil }
-        let key = inFlightKey(urlString: urlString, referer: referer)
+        let thumbnail = usesThumbnail
+            ? CoverURLOptimizer.thumbnail(for: urlString).flatMap(URL.init(string:)) : nil
+        let category: NetworkCategory = registration == nil ? .cover : .page
+        let key = inFlightKey(urlString: storageKey, referer: referer)
         let entry: InFlight? = inFlightLock.withLock {
             if let existing = inFlight[key] {
                 if cancellable { existing.interested += 1 } else { existing.pinned = true }
                 return existing
             }
-            if data(for: urlString) != nil { return nil }
+            if cachedData() != nil { return nil }
             let entry = InFlight()
             if cancellable { entry.interested = 1 } else { entry.pinned = true }
             let id = entry.id
@@ -146,13 +164,31 @@ public final class ImageDiskStore: @unchecked Sendable {
                         if self.inFlight[key]?.id == id { self.inFlight.removeValue(forKey: key) }
                     }
                 }
-                return await self.download(url: url, urlString: urlString, referer: referer, registration: registration)
+                if let thumbnail {
+                    // Resposta 200 que não é imagem (página de erro) também conta como falha.
+                    if let data = await Self.download(thumbnail, referer: referer, category: category, stopAfterFirstFrame: true), Self.isImage(data) {
+                        self.store(data, for: storageKey)
+                        return data
+                    }
+                    guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: true),
+                          Self.isImage(data) else { return nil }
+                    CoverURLOptimizer.recordFailure(host: url.host)
+                    self.store(data, for: storageKey)
+                    return data
+                }
+                guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: usesThumbnail) else { return nil }
+                if let registration {
+                    _ = self.chapters.store(data, for: urlString, expected: registration)
+                } else {
+                    self.store(data, for: storageKey)
+                }
+                return data
             }
             inFlight[key] = entry
             return entry
         }
         // Outra chamada terminou de gravar entre a primeira olhada no disco e o lock.
-        guard let entry, let task = entry.task else { return data(for: urlString) }
+        guard let entry, let task = entry.task else { return cachedData() }
         guard cancellable else { return await task.value }
         return await withTaskCancellationHandler {
             await task.value
@@ -172,7 +208,9 @@ public final class ImageDiskStore: @unchecked Sendable {
         task?.cancel()
     }
 
-    private func download(url: URL, urlString: String, referer: String?, registration: ChapterPageCache.Registration?) async -> Data? {
+    private static func download(
+        _ url: URL, referer: String?, category: NetworkCategory, stopAfterFirstFrame: Bool
+    ) async -> Data? {
         var req = URLRequest(url: url, timeoutInterval: 20)
         // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
         let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
@@ -180,15 +218,53 @@ public final class ImageDiskStore: @unchecked Sendable {
         req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
         // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-        guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
+        if stopAfterFirstFrame { return await streamCover(req) }
+        guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-        guard !data.isEmpty else { return nil }
-        if let registration {
-            _ = chapters.store(data, for: urlString, expected: registration)
-        } else {
-            store(data, for: urlString)
+        return data.isEmpty ? nil : data
+    }
+
+    /// Capas GIF animadas chegam a dezenas de MB (uma de 59 MB no Monte Tai), mas o app só mostra
+    /// o primeiro quadro (`UIImage(data:)` e a impressão digital usam o quadro 0). O download para
+    /// assim que ele está completo; os outros formatos vêm inteiros, como antes.
+    private static func streamCover(_ req: URLRequest) async -> Data? {
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: req, delegate: NetworkUsageMeter.shared.delegate(for: .cover)) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            bytes.task.cancel()
+            return nil
         }
-        return data
+        var buffer: [UInt8] = []
+        if response.expectedContentLength > 0 { buffer.reserveCapacity(Int(min(response.expectedContentLength, 8 << 20))) }
+        var isGIF: Bool?
+        var nextCheck = 64 << 10
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if isGIF == nil, buffer.count == 4 { isGIF = buffer == Array("GIF8".utf8) }
+                // Checagens cada vez mais espaçadas: o quadro 0 costuma vir nos primeiros KB.
+                if isGIF == true, buffer.count >= nextCheck {
+                    nextCheck *= 2
+                    if firstFrameComplete(Data(buffer)) {
+                        bytes.task.cancel()
+                        break
+                    }
+                }
+            }
+        } catch {
+            return nil
+        }
+        return buffer.isEmpty ? nil : Data(buffer)
+    }
+
+    /// O quadro 0 de um GIF terminou quando o ImageIO já enxerga o começo do quadro seguinte.
+    static func firstFrameComplete(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) >= 2 && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    }
+
+    static func isImage(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
     }
 }
 
@@ -210,6 +286,16 @@ public enum ImageCacheKey {
     }
 }
 
+/// Que versão da imagem baixar.
+public enum ImageVariant: Sendable {
+    /// Exatamente a URL pedida (páginas e imagens soltas).
+    case original
+    /// Capa para grade e impressão digital: a miniatura do servidor, quando há.
+    case coverThumbnail
+    /// Capa em tamanho cheio (tela da capa).
+    case coverFull
+}
+
 /// "Impressão digital" da capa (dHash de 64 bits): a mesma arte redimensionada ou recomprimida
 /// por sites diferentes dá hashes quase iguais, o que ajuda a reconhecer a mesma obra
 /// mesmo quando os títulos foram traduzidos de formas diferentes.
@@ -220,7 +306,7 @@ public enum CoverFingerprint {
 
     public static func hash(urlString: String?, referer: String?) async -> UInt64? {
         guard let urlString, !looksLikePlaceholder(urlString) else { return nil }
-        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer) else { return nil }
+        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, variant: .coverThumbnail) else { return nil }
         return hash(data: data)
     }
 

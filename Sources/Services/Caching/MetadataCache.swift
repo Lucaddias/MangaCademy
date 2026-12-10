@@ -58,6 +58,24 @@ public final class MetadataCache: @unchecked Sendable {
         }
     }
 
+    /// Completa a impressão digital de uma entrada já verificada (calculada só quando surgiu
+    /// uma candidata a fusão), sem renovar a validade dos títulos e tags.
+    public func storeHash(refId: String, coverUrl: String, coverHash: UInt64) {
+        let shouldSchedule: Bool = lock.withLock {
+            guard var entry = entries[refId], entry.coverUrl == coverUrl else { return false }
+            entry.coverHash = String(coverHash, radix: 16)
+            entries[refId] = entry
+            if saveScheduled { return false }
+            saveScheduled = true
+            return true
+        }
+        if shouldSchedule {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { [weak self] in
+                self?.save()
+            }
+        }
+    }
+
     public func clear() {
         lock.withLock { entries = [:] }
         try? FileManager.default.removeItem(at: fileURL)

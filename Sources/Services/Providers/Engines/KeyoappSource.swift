@@ -38,7 +38,7 @@ public final class KeyoappSource: ThemeSource, MangaSource {
             let title = link.attr("title")?.nilIfEmpty ?? link.text
             guard !title.isEmpty, seen.insert(stored).inserted else { continue }
             let container = link.first("./ancestor::*[contains(@class, 'group')][1]") ?? link
-            let cover = backgroundImage(container) ?? backgroundImage(link) ?? container.first(".//img")?.imageURL
+            let cover = backgroundImage(container) ?? backgroundImage(link) ?? container.first(".//img")?.coverImageURL
             items.append(item(remoteUrl: stored, title: title, cover: cover))
         }
         return items
