@@ -582,6 +582,13 @@ enum NBRBenchmarkComparator {
                         issues.append(String(format: "1-explorar teve taxa baixa de sucesso de capas (%.1f%%: %d/%d).", rate * 100, w.coversSucceeded, w.coversRequested))
                     }
                 }
+            case "2-buscar":
+                if w.worksCount == 0 {
+                    issues.append("2-buscar terminou sem resultados.")
+                }
+                if w.coversRequested > 0 && w.coversSucceeded == 0 {
+                    issues.append("2-buscar não exibiu nenhuma das capas solicitadas.")
+                }
             case "3-abrir-obra":
                 if w.sourcesLoaded < 1 || w.chaptersFound <= 0 {
                     issues.append("3-abrir-obra não carregou fontes/capítulos suficientes (fontes=\(w.sourcesLoaded), capítulos=\(w.chaptersFound)).")

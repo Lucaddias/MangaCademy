@@ -145,6 +145,13 @@ struct NBRBenchmarkEquivalenceTests {
         #expect(NBRBenchmarkComparator.assessEquivalence(baseline: base, candidate: failedPages).status == .notEquivalent)
     }
 
+    @Test func emptySearchInvalidatesTheSample() {
+        let skippedSearch = makeReport(searchWorksCount: 0)
+        let validity = NBRBenchmarkComparator.assessValidity(skippedSearch)
+        #expect(!validity.isValid)
+        #expect(validity.issues.contains { $0.contains("2-buscar terminou sem resultados") })
+    }
+
     @Test func delayedTaskInPhase7DowngradesAndPreservesCleanInPhaseTotal() {
         let base = makeReport()
         let leaking = makeReport(
@@ -267,6 +274,7 @@ struct NBRBenchmarkEquivalenceTests {
         exploreSourceCounts: [String: Int] = ["mangadex": 20, "nexustoons": 20, "namicomi": 4, "comick": 16],
         exploreBytes: Int64 = 20_000_000,
         exploreCoversSucceeded: Int = 60,
+        searchWorksCount: Int = 20,
         openedWorkId: String = "mangadex:solo",
         readChapterId: String = "mangadex:ch1",
         pagesSucceeded: Int = 12,
@@ -320,11 +328,11 @@ struct NBRBenchmarkEquivalenceTests {
             topHosts: [:],
             workload: NBRPhaseWorkload(
                 worksTarget: 20,
-                worksCount: 20,
-                workIds: (0..<20).map { "search:\($0)" },
+                worksCount: searchWorksCount,
+                workIds: (0..<searchWorksCount).map { "search:\($0)" },
                 worksBySource: ["mangadex": 10, "nexustoons": 10],
-                coversRequested: 20,
-                coversSucceeded: 20
+                coversRequested: searchWorksCount,
+                coversSucceeded: searchWorksCount
             ),
             delayed: NBRPhaseDelayed()
         )
@@ -411,7 +419,7 @@ struct NBRBenchmarkEquivalenceTests {
             exploreWorkIds: exploreIds,
             exploreWorksBySource: exploreSourceCounts,
             exploreSourceRefsBySource: exploreSourceCounts,
-            searchWorkIds: (0..<20).map { "search:\($0)" },
+            searchWorkIds: (0..<searchWorksCount).map { "search:\($0)" },
             openedWorkId: openedWorkId,
             openedWorkTitle: "Obra Teste",
             openedWorkSourceIds: ["mangadex", "nexustoons"],

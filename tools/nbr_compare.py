@@ -162,6 +162,11 @@ def assess_validity(report: Dict[str, Any]) -> Dict[str, Any]:
             ok_c = w.get("coversSucceeded", 0)
             if req_c > 0 and (ok_c / req_c) < 0.85:
                 issues.append(f"1-explorar teve sucesso baixo de capas ({ok_c}/{req_c} = {ok_c / req_c * 100:.1f}%).")
+        elif pname == "2-buscar":
+            if w.get("worksCount", 0) == 0:
+                issues.append("2-buscar terminou sem resultados.")
+            if w.get("coversRequested", 0) > 0 and w.get("coversSucceeded", 0) == 0:
+                issues.append("2-buscar não exibiu nenhuma das capas solicitadas.")
         elif pname == "3-abrir-obra":
             if w.get("sourcesLoaded", 0) < 1 or w.get("chaptersFound", 0) <= 0:
                 issues.append(
