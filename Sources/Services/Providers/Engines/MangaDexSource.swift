@@ -9,18 +9,20 @@ public final class MangaDexSource: LanguageScopedSource {
     public let baseUrl = "https://mangadex.org"
     public var imageReferer: String? { nil }
 
-    private let api = "https://api.mangadex.org"
+    private let api: String
     private let userAgent = "MangaCademy-iOS/1.0"
     private let pageSize = 24
     private let languageFilter: LanguageFilter
-    private let http = HTTPClient.shared
+    private let http: HTTPClient
 
-    public init(languageFilter: LanguageFilter = .all) {
+    public init(languageFilter: LanguageFilter = .all, http: HTTPClient = .shared, api: String = "https://api.mangadex.org") {
         self.languageFilter = languageFilter
+        self.http = http
+        self.api = api
     }
 
     public func scoped(to filter: LanguageFilter) -> MangaSource? {
-        MangaDexSource(languageFilter: filter)
+        MangaDexSource(languageFilter: filter, http: http, api: api)
     }
 
     private let contentRatings = ["safe", "suggestive"]
@@ -266,8 +268,16 @@ public final class MangaDexSource: LanguageScopedSource {
             throw HTTPError.parse("as páginas do MangaDex")
         }
         let files = chapter["data"] as? [String] ?? []
+        // `dataSaver` traz as mesmas páginas recomprimidas (bem menores); o leitor usa no modo
+        // Economia de dados. Só vale se a lista bate página a página com a original.
+        let saver = chapter["dataSaver"] as? [String] ?? []
+        let hasSaver = saver.count == files.count
         return files.enumerated().map { index, file in
-            SourcePageItem(pageNumber: index + 1, imageUrl: "\(server)/data/\(hash)/\(file)")
+            SourcePageItem(
+                pageNumber: index + 1,
+                imageUrl: "\(server)/data/\(hash)/\(file)",
+                dataSaverUrl: hasSaver ? "\(server)/data-saver/\(hash)/\(saver[index])" : nil
+            )
         }
     }
 }

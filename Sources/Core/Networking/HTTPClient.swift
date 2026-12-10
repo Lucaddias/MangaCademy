@@ -24,8 +24,9 @@ public final class HTTPClient {
 
     private let session: URLSession
 
-    public init() {
-        let config = URLSessionConfiguration.default
+    /// `configuration` permite aos testes trocar a rede por um `URLProtocol` falso.
+    public init(configuration: URLSessionConfiguration = .default) {
+        let config = configuration
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40
         config.httpMaximumConnectionsPerHost = 4

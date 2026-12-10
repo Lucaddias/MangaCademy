@@ -35,4 +35,12 @@ public final class NetworkMonitor: @unchecked Sendable {
         guard let path else { return true }
         return path.status == .satisfied && !path.isExpensive
     }
+
+    /// Dados móveis (ou Wi‑Fi pago) ou Modo de Economia de Dados ligado: vale poupar bytes.
+    public var prefersDataSaving: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let path else { return false }
+        return path.isExpensive || path.isConstrained
+    }
 }

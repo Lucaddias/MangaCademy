@@ -31,7 +31,8 @@ final class ReaderViewModel {
     private var sessionReadChapters: Set<Int> = []
     private var lastChapterIndex: Int?
     private var lastTick = Date()
-    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private let prefetcher = ReaderPrefetcher()
+    @ObservationIgnored private var nextChapterTask: Task<Void, Never>?
 
     init(
         mangaId: String,
@@ -65,8 +66,10 @@ final class ReaderViewModel {
 
     func endSession() {
         readerActive = false
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        // Fechar o leitor para a pré-carga e a busca do próximo capítulo (bytes que ninguém vai ver).
+        prefetcher.cancelAll()
+        nextChapterTask?.cancel()
+        nextChapterTask = nil
         saveProgress()
         updateCacheRetention(closing: true)
         AutoDownloader.deleteRead(
@@ -216,8 +219,9 @@ final class ReaderViewModel {
         defer { diagnostics.end(operation, result) }
         // Ao trocar de capítulo, guarda onde o anterior parou.
         saveProgress()
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        prefetcher.cancelAll()
+        nextChapterTask?.cancel()
+        nextChapterTask = nil
         guard allChapters.indices.contains(index) else {
             result = .unavailable
             errorMessage = "Capítulo indisponível"
@@ -258,7 +262,7 @@ final class ReaderViewModel {
     }
 
     private func loadSegment(_ index: Int) async throws -> ReaderSegment {
-        let pages = try await ChapterPageProvider.pages(for: allChapters[index], mangaId: mangaId)
+        let pages = try await ChapterPageProvider.pages(for: allChapters[index], mangaId: mangaId, dataSaver: settings.isDataSaverActive())
         return ReaderSegment(chapterIndex: index, pages: pages)
     }
 
@@ -269,7 +273,7 @@ final class ReaderViewModel {
         if !force && nextLoadError != nil { return }
         loadingNextIndex = next
         nextLoadError = nil
-        Task {
+        nextChapterTask = Task {
             let diagnostics = OperationalDiagnostics.shared
             let operation = diagnostics.begin("next_chapter_page_list", screen: "reader")
             var result: DiagnosticEvent.Result = .abandoned
@@ -284,9 +288,10 @@ final class ReaderViewModel {
                 }
             } catch {
                 result = .classify(error)
-                nextLoadError = error.localizedDescription
+                if readerActive && !Task.isCancelled { nextLoadError = error.localizedDescription }
             }
             loadingNextIndex = nil
+            if !Task.isCancelled { prefetchAhead() }
         }
     }
 
@@ -324,21 +329,17 @@ final class ReaderViewModel {
 
     /// Baixa para o disco as próximas páginas antes de chegar nelas.
     private func prefetchAhead() {
-        prefetchTask?.cancel()
-        prefetchTask = nil
-        guard settings.preloadCount > 0, !settings.preloadOnlyOnWifi || NetworkMonitor.shared.isOnWifi else { return }
-        let all = items
-        guard let current = currentItem, let index = all.firstIndex(of: current) else { return }
-        let upcoming = all.dropFirst(index + 1).compactMap(\.page).prefix(settings.preloadCount).filter { page in
-            URL(string: page.imageUrl)?.isFileURL == false
+        let ahead = ReaderPreloadPolicy.pagesAhead(
+            setting: settings.preloadCount,
+            onlyOnWifi: settings.preloadOnlyOnWifi,
+            onWifi: NetworkMonitor.shared.isOnWifi,
+            dataSaver: settings.isDataSaverActive()
+        )
+        guard readerActive, let current = currentDisplay else {
+            prefetcher.update([])
+            return
         }
-        guard !upcoming.isEmpty else { return }
-        prefetchTask = Task {
-            for page in upcoming {
-                guard !Task.isCancelled else { break }
-                await ImageCache.shared.prefetch(urlString: page.imageUrl, referer: page.referer)
-            }
-        }
+        prefetcher.update(ReaderPreloadPolicy.window(items: items, current: current.items, ahead: ahead))
     }
 
     // MARK: - Progresso

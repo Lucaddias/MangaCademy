@@ -16,7 +16,16 @@ public final class ImageDiskStore: @unchecked Sendable {
     public let chapters: ChapterPageCache
     private let fm = FileManager.default
     private let inFlightLock = NSLock()
-    private var inFlight: [String: Task<Data?, Never>] = [:]
+    private var inFlight: [String: InFlight] = [:]
+
+    /// Download em andamento e quantos ainda esperam por ele. Quem pode desistir (leitor,
+    /// pré-carga) conta em `interested`; quem não pode (capas) fixa o download até o fim.
+    private final class InFlight {
+        let id = UUID()
+        var task: Task<Data?, Never>?
+        var interested = 0
+        var pinned = false
+    }
 
     public init(directory: URL? = nil, coverLimit: Int64 = 150 * 1024 * 1024, chapters: ChapterPageCache = .shared) {
         let base = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -29,7 +38,7 @@ public final class ImageDiskStore: @unchecked Sendable {
 
     /// Chave estável entre execuções (`hashValue` muda a cada abertura do app).
     public func path(for urlString: String) -> URL {
-        let digest = SHA256.hash(data: Data(urlString.utf8))
+        let digest = SHA256.hash(data: Data(ImageCacheKey.stable(urlString).utf8))
         return directory.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
     }
 
@@ -48,13 +57,13 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     private func inFlightKey(urlString: String, referer: String?) -> String {
-        "\(urlString)\n\(referer ?? "")"
+        "\(ImageCacheKey.stable(urlString))\n\(referer ?? "")"
     }
 
     public func remove(_ urlString: String) {
         inFlightLock.withLock {
-            let prefix = "\(urlString)\n"
-            inFlight = inFlight.filter { $0.key != urlString && !$0.key.hasPrefix(prefix) }
+            let prefix = "\(ImageCacheKey.stable(urlString))\n"
+            inFlight = inFlight.filter { !$0.key.hasPrefix(prefix) }
         }
         try? fm.removeItem(at: path(for: urlString))
     }
@@ -109,47 +118,95 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     /// Baixa (ou lê do disco) os bytes de uma imagem. Coalesce requisições concorrentes da mesma URL.
-    public func fetch(urlString: String, referer: String?) async -> Data? {
+    ///
+    /// Com `cancellable`, cancelar a tarefa de quem chamou retira o seu interesse; quando
+    /// ninguém mais espera pelo download (nem uma capa, que nunca desiste), a requisição é
+    /// cancelada de verdade e para de gastar dados. Sem ele, o download vai até o fim mesmo
+    /// que quem pediu desista (comportamento das capas).
+    public func fetch(urlString: String, referer: String?, cancellable: Bool = false) async -> Data? {
         let registration = chapters.registration(for: urlString)
         if let cached = data(for: urlString) { return cached }
         guard let url = URL(string: urlString) else { return nil }
         // Páginas baixadas e da Fonte Local já estão no aparelho.
         if url.isFileURL { return try? Data(contentsOf: url) }
+        if cancellable && Task.isCancelled { return nil }
         let key = inFlightKey(urlString: urlString, referer: referer)
-        let task: Task<Data?, Never> = inFlightLock.withLock {
+        let entry: InFlight? = inFlightLock.withLock {
             if let existing = inFlight[key] {
+                if cancellable { existing.interested += 1 } else { existing.pinned = true }
                 return existing
             }
-            if let cached = data(for: urlString) {
-                return Task<Data?, Never> { cached }
-            }
-            let newTask = Task.detached(priority: .userInitiated) { [self] () -> Data? in
+            if data(for: urlString) != nil { return nil }
+            let entry = InFlight()
+            if cancellable { entry.interested = 1 } else { entry.pinned = true }
+            let id = entry.id
+            entry.task = Task.detached(priority: .userInitiated) { [self] () -> Data? in
                 defer {
                     self.inFlightLock.withLock {
-                        _ = self.inFlight.removeValue(forKey: key)
+                        if self.inFlight[key]?.id == id { self.inFlight.removeValue(forKey: key) }
                     }
                 }
-                var req = URLRequest(url: url, timeoutInterval: 20)
-                // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
-                let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
-                req.setValue(isMangaDexHome ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent, forHTTPHeaderField: "User-Agent")
-                req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
-                if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-                guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-                guard !data.isEmpty else { return nil }
-                if let registration {
-                    _ = self.chapters.store(data, for: urlString, expected: registration)
-                } else {
-                    self.store(data, for: urlString)
-                }
-                return data
+                return await self.download(url: url, urlString: urlString, referer: referer, registration: registration)
             }
-            inFlight[key] = newTask
-            return newTask
+            inFlight[key] = entry
+            return entry
         }
-        return await task.value
+        // Outra chamada terminou de gravar entre a primeira olhada no disco e o lock.
+        guard let entry, let task = entry.task else { return data(for: urlString) }
+        guard cancellable else { return await task.value }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            self.release(entry, key: key)
+        }
+    }
+
+    /// Quem podia desistir desistiu: sem mais ninguém esperando, cancela a requisição.
+    private func release(_ entry: InFlight, key: String) {
+        let task: Task<Data?, Never>? = inFlightLock.withLock {
+            entry.interested -= 1
+            guard entry.interested <= 0, !entry.pinned else { return nil }
+            if inFlight[key]?.id == entry.id { inFlight.removeValue(forKey: key) }
+            return entry.task
+        }
+        task?.cancel()
+    }
+
+    private func download(url: URL, urlString: String, referer: String?, registration: ChapterPageCache.Registration?) async -> Data? {
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
+        let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
+        req.setValue(isMangaDexHome ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
+        if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
+        guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+        guard !data.isEmpty else { return nil }
+        if let registration {
+            _ = chapters.store(data, for: urlString, expected: registration)
+        } else {
+            store(data, for: urlString)
+        }
+        return data
+    }
+}
+
+/// Chave do cache de imagens que não muda entre aberturas do mesmo capítulo.
+public enum ImageCacheKey {
+    /// O MangaDex@Home entrega cada capítulo por um servidor diferente a cada consulta
+    /// (`https://<nó>.mangadex.network/...`): o arquivo é o mesmo, então a chave ignora o servidor
+    /// para a página já baixada ser reaproveitada sem ir à rede.
+    public static func stable(_ urlString: String) -> String {
+        guard let url = URL(string: urlString), let host = url.host?.lowercased(),
+              host.hasSuffix(".mangadex.network") || host == "uploads.mangadex.org" else { return urlString }
+        let path = url.path
+        for marker in ["/data-saver/", "/data/"] {
+            if let range = path.range(of: marker) {
+                return "mangadex-home:" + path[range.lowerBound...]
+            }
+        }
+        return urlString
     }
 }
 
