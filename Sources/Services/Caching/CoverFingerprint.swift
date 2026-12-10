@@ -144,7 +144,8 @@ public final class ImageDiskStore: @unchecked Sendable {
                 }
                 if let thumbnail {
                     // Resposta 200 que não é imagem (página de erro) também conta como falha.
-                    if let data = await Self.download(thumbnail, referer: referer, category: category, stopAfterFirstFrame: true), Self.isImage(data) {
+                    if let data = await Self.download(thumbnail, referer: referer, category: category, stopAfterFirstFrame: true),
+                       Self.isExpectedThumbnail(data, at: thumbnail) {
                         self.store(data, for: storageKey)
                         return data
                     }
@@ -171,17 +172,35 @@ public final class ImageDiskStore: @unchecked Sendable {
     private static func download(
         _ url: URL, referer: String?, category: NetworkCategory, stopAfterFirstFrame: Bool
     ) async -> Data? {
-        var req = URLRequest(url: url, timeoutInterval: 20)
-        // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
-        let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
-        req.setValue(isMangaDexHome ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
-        if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
+        let req = imageRequest(url, referer: referer)
         if stopAfterFirstFrame { return await streamCover(req) }
         guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         return data.isEmpty ? nil : data
+    }
+
+    static func isMangaDexCover(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "uploads.mangadex.org" && url.path.hasPrefix("/covers/")
+    }
+
+    static func imageRequest(_ url: URL, referer: String?) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        let mangaDexCover = isMangaDexCover(url)
+        let mangaDexPage = url.host?.hasSuffix("mangadex.network") == true
+        request.setValue(mangaDexCover || mangaDexPage ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent,
+                         forHTTPHeaderField: "User-Agent")
+        request.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        // Uma capa pública no CDN do MangaDex não pertence ao site que forneceu o catálogo.
+        if !mangaDexCover, let referer { request.setValue(referer, forHTTPHeaderField: "Referer") }
+        return request
+    }
+
+    static func isExpectedThumbnail(_ data: Data, at url: URL) -> Bool {
+        guard isMangaDexCover(url), url.path.hasSuffix(".256.jpg") else { return isImage(data) }
+        guard let image = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int else { return false }
+        return (1...256).contains(width)
     }
 
     /// Capas GIF animadas chegam a dezenas de MB (uma de 59 MB no Monte Tai), mas o app só mostra

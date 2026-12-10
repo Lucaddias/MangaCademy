@@ -140,6 +140,12 @@ struct CoverURLOptimizerTests {
         #expect(CoverURLOptimizer.rewrite("https://uploads.mangadex.org/covers/abc/file.jpg.512.jpg") == nil)
     }
 
+    @Test func mangaDexThumbnailRejectsAnUnexpectedFullSizeImage() throws {
+        let url = try #require(URL(string: "https://uploads.mangadex.org/covers/abc/file.jpg.256.jpg"))
+        #expect(ImageDiskStore.isExpectedThumbnail(jpeg(width: 256, height: 404), at: url))
+        #expect(!ImageDiskStore.isExpectedThumbnail(jpeg(width: 600, height: 642), at: url))
+    }
+
     @Test func bloggerShrinksOnlyLargeImages() {
         let base = "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh5t"
         #expect(CoverURLOptimizer.rewrite("\(base)/w600/capa.png") == "\(base)/w360-rj/capa.png")
