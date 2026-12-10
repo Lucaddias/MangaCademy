@@ -10,6 +10,21 @@ import CoreGraphics
 public final class ImageDiskStore: @unchecked Sendable {
     public static let shared = ImageDiskStore()
 
+    /// Sessão das imagens (capas, páginas, downloads) sem URLCache: elas já têm disco próprio,
+    /// e passar pelo URLCache só gravava tudo duas vezes e expulsava o HTML de lá.
+    /// Testes trocam por uma sessão com o `URLProtocol` falso (`makeSession(protocols:)`).
+    nonisolated(unsafe) public static var session = makeSession()
+
+    static func makeSession(protocols: [AnyClass] = []) -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if !protocols.isEmpty {
+            config.protocolClasses = protocols + (config.protocolClasses ?? [])
+        }
+        return URLSession(configuration: config)
+    }
+
     public let directory: URL
     /// Teto do cache de capas: `trim()` apaga as usadas há mais tempo até ficar abaixo dele.
     public let coverLimit: Int64
@@ -179,7 +194,7 @@ public final class ImageDiskStore: @unchecked Sendable {
         // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
         if stopAfterFirstFrame { return await streamCover(req) }
-        guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
+        guard let (data, response) = try? await Self.session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         return data.isEmpty ? nil : data
     }
@@ -188,7 +203,7 @@ public final class ImageDiskStore: @unchecked Sendable {
     /// o primeiro quadro (`UIImage(data:)` e a impressão digital usam o quadro 0). O download para
     /// assim que ele está completo; os outros formatos vêm inteiros, como antes.
     private static func streamCover(_ req: URLRequest) async -> Data? {
-        guard let (bytes, response) = try? await URLSession.shared.bytes(for: req, delegate: NetworkUsageMeter.shared.delegate(for: .cover)) else { return nil }
+        guard let (bytes, response) = try? await Self.session.bytes(for: req, delegate: NetworkUsageMeter.shared.delegate(for: .cover)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             bytes.task.cancel()
             return nil

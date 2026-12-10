@@ -246,6 +246,26 @@ final class LibraryUpdater {
         categoryId: String?, context: ModelContext, mangaIds: Set<String>? = nil,
         automatic: Bool = false, recent: RecentRequest? = nil
     ) async -> Int {
+        let mode = Self.cacheMode(mangaIds: mangaIds, automatic: automatic, recent: recent)
+        return await HTTPClient.$cacheMode.withValue(mode) {
+            await performUpdate(categoryId: categoryId, context: context, mangaIds: mangaIds, automatic: automatic, recent: recent)
+        }
+    }
+
+    /// A atualização automática e a das obras recém-adicionadas aproveitam a janela curta do
+    /// cache HTTP. A manual (botão, puxar para atualizar, tentar de novo) e a disparada por um
+    /// sinal de capítulo novo visto no catálogo sempre perguntam ao servidor (304 se nada mudou),
+    /// para nunca esconder um capítulo novo atrás do cache.
+    nonisolated static func cacheMode(mangaIds: Set<String>?, automatic: Bool, recent: RecentRequest?) -> HTTPCacheMode {
+        if case .observed = recent { return .revalidate }
+        if automatic || mangaIds != nil { return .normal }
+        return .revalidate
+    }
+
+    private func performUpdate(
+        categoryId: String?, context: ModelContext, mangaIds: Set<String>?,
+        automatic: Bool, recent: RecentRequest?
+    ) async -> Int {
         if isRunning {
             if let mangaIds { pendingMangaIds.formUnion(mangaIds) }
             return 0

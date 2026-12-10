@@ -5,7 +5,7 @@ import UIKit
 
 /// Servidor falso das fontes de teste do catálogo: listagens, páginas de obra e capas.
 /// Conta requisições e bytes por tipo, para provar quanto o Explorar deixa de baixar.
-private final class LeanFeedServer: URLProtocol, @unchecked Sendable {
+final class LeanFeedServer: URLProtocol, @unchecked Sendable {
     static let host = "nbr2-feed.invalid"
     static let lock = NSLock()
     static var requests: [String: Int] = [:]
@@ -78,9 +78,10 @@ private final class LeanSource: MangaSource, @unchecked Sendable {
         self.adultIds = adultIds
     }
 
+    private static let http = HTTPClient(protocolClasses: [LeanFeedServer.self])
+
     private func get(_ path: String) async throws {
-        let url = URL(string: "https://\(LeanFeedServer.host)/\(path)")!
-        _ = try await URLSession.shared.data(from: url)
+        _ = try await Self.http.data("https://\(LeanFeedServer.host)/\(path)")
     }
 
     func fetchPopular(page: Int) async throws -> SourceMangaPage {
@@ -128,8 +129,6 @@ struct CatalogLeanTests {
     /// baixando 160 capas. Agora só as 60 da meta, e nenhuma capa sem candidata a fusão.
     @Test func popularVerifiesOnlyWhatTheTargetNeeds() async throws {
         LeanFeedServer.reset()
-        URLProtocol.registerClass(LeanFeedServer.self)
-        defer { URLProtocol.unregisterClass(LeanFeedServer.self) }
         let run = UUID().uuidString
         let sources = (0..<4).map { index in
             let id = "\(run)-\(index)"
@@ -162,9 +161,8 @@ struct CatalogLeanTests {
     /// A capa só é baixada quando pode decidir uma fusão; a fusão por capa continua acontecendo.
     @Test(arguments: [false, true])
     func coverFingerprintOnlyForFusionCandidates(withCachedMetadata: Bool) async throws {
+        ImageSessionStub.install()
         LeanFeedServer.reset()
-        URLProtocol.registerClass(LeanFeedServer.self)
-        defer { URLProtocol.unregisterClass(LeanFeedServer.self) }
         let run = UUID().uuidString
         let a = "\(run)-a", b = "\(run)-b"
         // Mesma arte (art=7) em endereços diferentes; títulos só com uma palavra distintiva em comum.
@@ -229,8 +227,6 @@ struct CatalogLeanTests {
     /// Reabrir o Explorar reaproveita listagens e metadados; puxar para atualizar pede de novo.
     @Test func reopenReusesListingsAndVerifiedMetadata() async throws {
         LeanFeedServer.reset()
-        URLProtocol.registerClass(LeanFeedServer.self)
-        defer { URLProtocol.unregisterClass(LeanFeedServer.self) }
         let run = UUID().uuidString
         let sources = (0..<3).map { index in
             let id = "\(run)-\(index)"
@@ -260,8 +256,6 @@ struct CatalogLeanTests {
     /// Verificar menos não afrouxa o bloqueio +18: a tag vinda da página da obra ainda esconde.
     @Test func adultTagFromWorkPageStillBlocksWithinTarget() async throws {
         LeanFeedServer.reset()
-        URLProtocol.registerClass(LeanFeedServer.self)
-        defer { URLProtocol.unregisterClass(LeanFeedServer.self) }
         let run = UUID().uuidString
         let id = "\(run)-adult"
         let listing = items(source: id, count: 80, run: run, fullMetadata: false)

@@ -94,6 +94,9 @@ public final class CatalogFeed {
     private var pageTasks: [UUID: Task<Void, Never>] = [:]
     private var enrichmentTasks: [UUID: Task<Void, Never>] = [:]
     private var publishTask: Task<Void, Never>?
+    /// Modo do cache HTTP de quem reiniciou o feed (puxar para atualizar = `.revalidate`).
+    /// As páginas são buscadas em tarefas próprias, que não herdariam o valor sozinhas.
+    private var cacheMode: HTTPCacheMode = .normal
     private let injectedSources: [MangaSource]?
     private let pageCache: CatalogPageCache?
     /// Referências cuja capa já foi tentada nesta carga (não tenta de novo se falhar).
@@ -156,6 +159,7 @@ public final class CatalogFeed {
         publishTask?.cancel()
         publishTask = nil
         generation += 1
+        cacheMode = refresh ? .revalidate : HTTPClient.cacheMode
         self.filter = filter
         self.sourceId = sourceId
         self.mode = mode
@@ -344,14 +348,16 @@ public final class CatalogFeed {
             }
             return
         }
+        let cacheMode = self.cacheMode
         pageTasks[taskId] = Task {
             let result: Result<SourceMangaPage, Error>
             do {
-                let pageResult: SourceMangaPage
-                switch mode {
-                case .popular: pageResult = try await source.fetchPopular(page: page)
-                case .latest: pageResult = try await source.fetchLatest(page: page)
-                case .search(let query): pageResult = try await source.search(query: query, page: page)
+                let pageResult: SourceMangaPage = try await HTTPClient.$cacheMode.withValue(cacheMode) {
+                    switch mode {
+                    case .popular: return try await source.fetchPopular(page: page)
+                    case .latest: return try await source.fetchLatest(page: page)
+                    case .search(let query): return try await source.search(query: query, page: page)
+                    }
                 }
                 result = .success(pageResult)
                 if let cacheKey, !Task.isCancelled, gen == self.generation {

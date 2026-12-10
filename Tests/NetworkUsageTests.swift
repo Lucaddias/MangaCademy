@@ -87,6 +87,7 @@ struct NBRLiveBenchmark {
     func liveScenario() async throws {
         // Começa do zero, como um app recém-instalado.
         URLCache.shared.removeAllCachedResponses()
+        HTTPClient.shared.clearCache()
         ImageCache.shared.clearCache()
         MetadataCache.shared.clear()
         meter.reset()

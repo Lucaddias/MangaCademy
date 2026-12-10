@@ -22,18 +22,58 @@ public final class HTTPClient {
 
     public static let browserUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    private let session: URLSession
+    /// Modo de cache da tarefa atual. Puxar para atualizar e a atualização manual rodam com
+    /// `.revalidate` (`HTTPClient.$cacheMode.withValue(.revalidate) { ... }`); tarefas filhas herdam.
+    @TaskLocal public static var cacheMode: HTTPCacheMode = .normal
 
-    /// `protocolClasses` só para testes: respostas falsas sem registrar `URLProtocol` global.
-    public init(protocolClasses: [AnyClass] = []) {
+    /// Por quanto tempo uma resposta GET é servida do cache sem perguntar ao servidor.
+    /// Catálogo/detalhes/capítulos mudam devagar; reabrir a obra ou a atualização logo depois
+    /// não precisam baixar tudo de novo. Serviços do app nunca usam a janela.
+    static func freshness(for category: NetworkCategory) -> TimeInterval {
+        switch category {
+        case .catalog: return 10 * 60
+        case .cover, .page, .download, .service: return 0
+        }
+    }
+
+    private let session: URLSession
+    private let cookieStorage: HTTPCookieStorage?
+    private let responseCache: HTTPResponseCache
+
+    public convenience init() {
         let config = URLSessionConfiguration.default
-        if !protocolClasses.isEmpty { config.protocolClasses = protocolClasses + (config.protocolClasses ?? []) }
+        // URLCache só do HTTPClient (não compartilhado com as imagens), para respostas
+        // que o próprio servidor declara cacheáveis. O resto fica no HTTPResponseCache.
+        let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("http-urlcache", isDirectory: true)
+        config.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 24 * 1024 * 1024, directory: directory)
+        self.init(configuration: config, responseCache: .shared)
+    }
+
+    /// Usa protocolos de teste sem compartilhar o cache da sessão de produção.
+    public convenience init(protocolClasses: [AnyClass]) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
+        config.urlCache = nil
+        self.init(configuration: config, responseCache: HTTPResponseCache(directory: nil))
+    }
+
+    init(configuration config: URLSessionConfiguration, responseCache: HTTPResponseCache) {
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40
         config.httpMaximumConnectionsPerHost = 4
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
+        // Accept-Encoding (gzip, deflate, br) é posto e decodificado pelo próprio URLSession.
         session = URLSession(configuration: config)
+        cookieStorage = config.httpCookieStorage
+        self.responseCache = responseCache
+    }
+
+    /// Esquece todas as respostas guardadas (URLCache próprio + cache de validadores).
+    public func clearCache() {
+        session.configuration.urlCache?.removeAllCachedResponses()
+        responseCache.removeAll()
     }
 
     public func data(
@@ -53,21 +93,167 @@ public final class HTTPClient {
         for (key, value) in headers {
             req.setValue(value, forHTTPHeaderField: key)
         }
-        let (data, response) = try await session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category))
+
+        let window = Self.freshness(for: category)
+        let mode = Self.cacheMode
+        let credentialed = Self.isCredentialed(req, url: url, storage: cookieStorage)
+        let conditional = req.value(forHTTPHeaderField: "If-None-Match") != nil ||
+            req.value(forHTTPHeaderField: "If-Modified-Since") != nil
+        let requestPolicy = CacheDirectives(req.value(forHTTPHeaderField: "Cache-Control"))
+        let cacheable = window > 0 && method.uppercased() == "GET" && body == nil
+            && !credentialed && !conditional && !requestPolicy.contains("no-store")
+        let representationRequest = req
+        let cacheKey = cacheable ? HTTPResponseCache.key(for: representationRequest) : nil
+        let cached = cacheKey.flatMap { responseCache.entry(for: $0) }
+        let mustRevalidate = mode == .revalidate || requestPolicy.contains("no-cache")
+            || requestPolicy.maxAge != nil || req.value(forHTTPHeaderField: "Pragma")?.lowercased() == "no-cache"
+        if let cached, !mustRevalidate, responseCache.now() < cached.freshUntil {
+            var hit = NetworkUsageTotals()
+            hit.cacheHits = 1
+            NetworkUsageMeter.shared.record(hit, category: category, host: url.host)
+            return (cached.body, URL(string: cached.finalURL) ?? url)
+        }
+        if let cached, cached.hasValidators {
+            if let etag = cached.etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+            if let lastModified = cached.lastModified { req.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since") }
+        }
+        if cached != nil || mustRevalidate || credentialed || requestPolicy.contains("no-store") {
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+
+        let delegate = NetworkUsageMeter.shared.delegate(for: category)
+        var (data, response) = try await session.data(for: req, delegate: delegate)
+        if let http = response as? HTTPURLResponse, http.statusCode == 304, let cacheKey,
+           let cached, cached.hasValidators {
+            if let policy = Self.responsePolicy(http, for: representationRequest, url: url, previous: cached) {
+                var refreshed = cached
+                refreshed.etag = http.value(forHTTPHeaderField: "ETag") ?? cached.etag
+                refreshed.lastModified = http.value(forHTTPHeaderField: "Last-Modified") ?? cached.lastModified
+                refreshed.cacheControl = policy.control
+                refreshed.expires = policy.expires
+                refreshed.freshUntil = policy.freshUntil(response: http, now: responseCache.now(), cap: window)
+                responseCache.revalidate(refreshed, for: cacheKey, matching: cached)
+                return (refreshed.body, URL(string: refreshed.finalURL) ?? url)
+            }
+            // O servidor retirou a permissão de reaproveitar a resposta.
+            responseCache.revalidate(nil, for: cacheKey, matching: cached)
+            req.setValue(nil, forHTTPHeaderField: "If-None-Match")
+            req.setValue(nil, forHTTPHeaderField: "If-Modified-Since")
+            (data, response) = try await session.data(for: req, delegate: delegate)
+        }
         let finalURL = response.url ?? url
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            if let cacheKey, [401, 403, 404, 410].contains(http.statusCode) {
+                responseCache.remove(cacheKey)
+            }
             if http.statusCode == 403 || http.statusCode == 503 {
                 if http.value(forHTTPHeaderField: "cf-mitigated")?.localizedCaseInsensitiveContains("challenge") == true {
                     throw HTTPError.blocked
                 }
-                if let text = String(data: data.prefix(4096), encoding: .utf8),
-                   text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
+                if Self.looksLikeChallenge(data) {
                     throw HTTPError.blocked
                 }
             }
             throw HTTPError.badStatus(http.statusCode)
         }
+        if let cacheKey, let http = response as? HTTPURLResponse {
+            if http.statusCode == 200, !data.isEmpty, !Self.looksLikeChallenge(data),
+               let policy = Self.responsePolicy(http, for: representationRequest, url: url) {
+                responseCache.store(HTTPResponseCache.Entry(
+                    finalURL: finalURL.absoluteString,
+                    body: data,
+                    etag: http.value(forHTTPHeaderField: "ETag"),
+                    lastModified: http.value(forHTTPHeaderField: "Last-Modified"),
+                    cacheControl: policy.control,
+                    expires: policy.expires,
+                    freshUntil: policy.freshUntil(response: http, now: responseCache.now(), cap: window)
+                ), for: cacheKey)
+            } else {
+                responseCache.remove(cacheKey)
+            }
+        }
         return (data, finalURL)
+    }
+
+    private static func isCredentialed(_ request: URLRequest, url: URL, storage: HTTPCookieStorage?) -> Bool {
+        let headers = ["Authorization", "Proxy-Authorization", "Cookie", "X-API-Key", "X-Auth-Token"]
+        return url.user != nil || url.password != nil
+            || headers.contains { request.value(forHTTPHeaderField: $0) != nil }
+            || storage?.cookies(for: url)?.isEmpty == false
+    }
+
+    private static func responsePolicy(
+        _ response: HTTPURLResponse, for request: URLRequest, url: URL, previous: HTTPResponseCache.Entry? = nil
+    ) -> CacheDirectives? {
+        let policy = CacheDirectives(
+            response.value(forHTTPHeaderField: "Cache-Control") ?? previous?.cacheControl,
+            expires: response.value(forHTTPHeaderField: "Expires") ?? previous?.expires
+        )
+        let varying = response.value(forHTTPHeaderField: "Vary")?.lowercased().split(separator: ",").map(\.trimmed) ?? []
+        // Accept-Encoding é negociado pela mesma sessão. Os demais valores precisam
+        // estar na chave ou ser cabeçalhos de seleção cujo valor ausente é conhecido.
+        let knownHeaders: Set = ["accept", "accept-encoding", "accept-language", "referer", "user-agent"]
+        guard response.url == url, !policy.contains("no-store"), !policy.contains("private"),
+              response.value(forHTTPHeaderField: "Set-Cookie") == nil,
+              response.value(forHTTPHeaderField: "cf-mitigated") == nil,
+              varying.allSatisfy({ $0 != "*" && (knownHeaders.contains($0) || request.value(forHTTPHeaderField: $0) != nil) })
+        else { return nil }
+        return policy
+    }
+
+    private struct CacheDirectives {
+        let control: String?
+        let expires: String?
+        private let directives: [(name: String, value: String?)]
+
+        init(_ control: String?, expires: String? = nil) {
+            self.control = control
+            self.expires = expires
+            directives = control?.split(separator: ",").map { part in
+                let fields = part.split(separator: "=", maxSplits: 1)
+                return (fields.first?.trimmed.lowercased() ?? "", fields.dropFirst().first?.trimmed)
+            } ?? []
+        }
+
+        func contains(_ name: String) -> Bool {
+            directives.contains { $0.name == name }
+        }
+
+        var maxAge: TimeInterval? {
+            let matches = directives.filter { $0.name == "max-age" }
+            guard let first = matches.first else { return nil }
+            guard matches.count == 1, let token = first.value?.trimmingCharacters(in: CharacterSet(charactersIn: "\"")),
+                  let seconds = UInt64(token) else { return 0 }
+            return TimeInterval(seconds)
+        }
+
+        func freshUntil(response: HTTPURLResponse, now: Date, cap: TimeInterval) -> Date {
+            if contains("no-cache") || response.value(forHTTPHeaderField: "Pragma")?.lowercased() == "no-cache" {
+                return now
+            }
+            let originDate = response.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate.date(from:))
+            let rawAge = response.value(forHTTPHeaderField: "Age")
+            let age = rawAge.flatMap { UInt64($0.trimmed) }.map { TimeInterval($0) } ?? 0
+            let currentAge = max(age, originDate.map { now.timeIntervalSince($0) } ?? 0)
+            let lifetime = maxAge ?? expires.map { value in
+                Self.httpDate.date(from: value)?.timeIntervalSince(originDate ?? now) ?? 0
+            } ?? cap
+            return now.addingTimeInterval(max(0, min(cap, lifetime - currentAge)))
+        }
+
+        private static let httpDate: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+            return formatter
+        }()
+    }
+
+    /// Página de desafio do Cloudflare (às vezes vem até com 200): nunca vai para o cache.
+    static func looksLikeChallenge(_ data: Data) -> Bool {
+        guard let text = String(data: data.prefix(4096), encoding: .utf8) else { return false }
+        return text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform")
     }
 
     public func html(_ urlString: String, headers: [String: String] = [:]) async throws -> HTMLDocument {

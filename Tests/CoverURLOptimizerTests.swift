@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 @testable import MihonReader
 
 /// Entrega a resposta em pedaços de 16 KB e para quando o cliente cancela, contando o que saiu.
-private final class ChunkedCoverProtocol: URLProtocol, @unchecked Sendable {
+final class ChunkedCoverProtocol: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     static var body = Data()
     static var delivered = 0
@@ -64,7 +64,7 @@ private func animatedGIF(frames: Int, width: Int, height: Int) -> Data {
 
 /// Servidor de capas falso: responde só aos caminhos `/covers/nbr1-…` (únicos deste arquivo),
 /// contando requisições e bytes servidos por URL.
-private final class CoverStubProtocol: URLProtocol, @unchecked Sendable {
+final class CoverStubProtocol: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     static var routes: [String: (status: Int, type: String, body: Data)] = [:]
     static var hits: [String: Int] = [:]
@@ -207,9 +207,8 @@ struct CoverURLOptimizerTests {
         let small = jpeg(width: 256, height: 384)
         CoverStubProtocol.route(original, type: "image/png", body: big)
         CoverStubProtocol.route(thumb, body: small)
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ImageDiskStore.shared.remove(original)
             CoverStubProtocol.reset()
         }
@@ -242,9 +241,8 @@ struct CoverURLOptimizerTests {
         let big = jpeg(width: 600, height: 900)
         CoverStubProtocol.route(original, body: big)
         CoverStubProtocol.route(thumb, status: 404, type: "text/html", body: Data("<html>404</html>".utf8))
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ImageDiskStore.shared.remove(original)
             CoverStubProtocol.reset()
             CoverURLOptimizer.resetFailures()
@@ -265,9 +263,8 @@ struct CoverURLOptimizerTests {
         let big = jpeg(width: 600, height: 900)
         CoverStubProtocol.route(original, body: big)
         CoverStubProtocol.route(thumb, type: "text/html", body: Data("<html>erro</html>".utf8))
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ImageDiskStore.shared.remove(original)
             CoverStubProtocol.reset()
             CoverURLOptimizer.resetFailures()
@@ -281,9 +278,8 @@ struct CoverURLOptimizerTests {
     @Test func serverThatRefusesThumbnailsStopsBeingAsked() async {
         let ids = (0..<5).map { _ in "https://uploads.mangadex.org/covers/nbr1-\(UUID().uuidString)/capa.jpg" }
         for url in ids { CoverStubProtocol.route(url, body: jpeg(width: 300, height: 450)) }
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ids.forEach(ImageDiskStore.shared.remove)
             CoverStubProtocol.reset()
             CoverURLOptimizer.resetFailures()
@@ -302,9 +298,8 @@ struct CoverURLOptimizerTests {
         let small = jpeg(width: 256, height: 384)
         CoverStubProtocol.route(original, body: big)
         CoverStubProtocol.route(thumb, body: small)
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ImageDiskStore.shared.remove(original)
             CoverStubProtocol.reset()
         }
@@ -323,9 +318,8 @@ struct CoverURLOptimizerTests {
         let page = "https://blogger.googleusercontent.com/img/b/nbr1-\(UUID().uuidString)/s1600/pagina.jpg"
         let body = jpeg(width: 800, height: 1200)
         CoverStubProtocol.route(page, body: body)
-        URLProtocol.registerClass(CoverStubProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(CoverStubProtocol.self)
             ImageDiskStore.shared.remove(page)
             CoverStubProtocol.reset()
         }
@@ -343,9 +337,8 @@ struct CoverURLOptimizerTests {
             ChunkedCoverProtocol.delivered = 0
             ChunkedCoverProtocol.holdAfter = holdAfter
         }
-        URLProtocol.registerClass(ChunkedCoverProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(ChunkedCoverProtocol.self)
             ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.holdAfter = nil }
             ImageDiskStore.shared.remove(url)
         }
@@ -372,9 +365,8 @@ struct CoverURLOptimizerTests {
             ChunkedCoverProtocol.body = png
             ChunkedCoverProtocol.delivered = 0
         }
-        URLProtocol.registerClass(ChunkedCoverProtocol.self)
+        ImageSessionStub.install()
         defer {
-            URLProtocol.unregisterClass(ChunkedCoverProtocol.self)
             ImageDiskStore.shared.remove(url)
         }
         let data = await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail)
