@@ -43,13 +43,24 @@ public final class ImageCache {
         disk.clear()
     }
     
+    /// Capa para a grade, o detalhe e as listas: a miniatura do servidor quando há (`CoverURLOptimizer`).
     public func load(urlString: String, referer: String? = nil) async -> UIImage? {
-        if let cached = image(for: urlString) {
+        await load(urlString: urlString, referer: referer, variant: .coverThumbnail)
+    }
+
+    /// Capa em tamanho cheio (tela da capa, salvar em Fotos).
+    public func loadFullCover(urlString: String, referer: String? = nil) async -> UIImage? {
+        await load(urlString: urlString, referer: referer, variant: .coverFull)
+    }
+
+    private func load(urlString: String, referer: String?, variant: ImageVariant) async -> UIImage? {
+        let key = ImageDiskStore.storageKey(urlString, variant: variant)
+        if let cached = image(for: key) {
             return cached
         }
-        guard let data = await disk.fetch(urlString: urlString, referer: referer),
+        guard let data = await disk.fetch(urlString: urlString, referer: referer, variant: variant),
               let img = UIImage(data: data) else { return nil }
-        memoryCache.setObject(img, forKey: NSString(string: urlString), cost: data.count)
+        memoryCache.setObject(img, forKey: NSString(string: key), cost: data.count)
         return img
     }
 }

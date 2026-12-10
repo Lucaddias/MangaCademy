@@ -397,7 +397,14 @@ struct CoverSheet: View {
             }
         }
         .task {
-            if let coverUrl { image = await ImageCache.shared.load(urlString: coverUrl, referer: referer) }
+            // Mostra logo a miniatura da grade e troca pela capa cheia quando ela chegar.
+            guard let coverUrl else { return }
+            image = ImageCache.shared.image(for: coverUrl)
+            if let full = await ImageCache.shared.loadFullCover(urlString: coverUrl, referer: referer) {
+                image = full
+            } else if image == nil {
+                image = await ImageCache.shared.load(urlString: coverUrl, referer: referer)
+            }
         }
         .onChange(of: pickerItem) { _, item in
             Task {

@@ -35,7 +35,7 @@ public final class MangaThemesiaSource: ThemeSource, MangaSource {
             guard seen.insert(path).inserted else { return nil }
             let title = link.attr("title")?.nilIfEmpty ?? card.first(".//div[\(cls("tt"))]")?.text ?? link.text
             guard !title.isEmpty else { return nil }
-            var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.imageURL)
+            var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.coverImageURL)
             if card.first(".//*[\(cls("adult")) or \(cls("nsfw")) or \(cls("limit"))[contains(., '18')]]") != nil {
                 result.genres = ["18+"]
             }
@@ -66,7 +66,7 @@ public final class MangaThemesiaSource: ThemeSource, MangaSource {
                   ContentFilter.isAdultTag(rating) || rating.contains("18") {
             genres.append("18+")
         }
-        let cover = doc.first("//div[\(cls("thumb"))]//img | //div[\(cls("infomanga"))]//div[@itemprop='image']//img")?.imageURL
+        let cover = doc.first("//div[\(cls("thumb"))]//img | //div[\(cls("infomanga"))]//div[@itemprop='image']//img")?.coverImageURL
             ?? doc.first("//meta[@property='og:image']")?.attr("content")
 
         let detail = SourceMangaDetail(

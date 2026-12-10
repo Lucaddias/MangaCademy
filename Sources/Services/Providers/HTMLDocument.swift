@@ -178,6 +178,31 @@ public struct HTMLElement {
         return absAttr("src")
     }
 
+    /// Como `imageURL`, mas para capas: do `srcset` (tamanhos que o WordPress já gerou), pega a menor
+    /// variante que ainda fica nítida na grade em vez da maior (que costuma ser a original).
+    public var coverImageURL: String? {
+        if let srcset = (attr("data-srcset") ?? attr("srcset"))?.nilIfEmpty,
+           let pick = Self.coverFromSrcset(srcset, minWidth: CoverURLOptimizer.minSrcsetWidth),
+           let abs = document.absolute(pick) {
+            return abs
+        }
+        return imageURL
+    }
+
+    /// Menor candidato com largura ≥ `minWidth` (ou o maior, se nenhum chega lá).
+    /// Só vale para descritores de largura (`350w`); sem eles, nil.
+    static func coverFromSrcset(_ srcset: String, minWidth: Int) -> String? {
+        let candidates: [(url: String, width: Int)] = srcset.split(separator: ",").compactMap { candidate in
+            let parts = candidate.trimmed.split(separator: " ", maxSplits: 1).map(String.init)
+            guard let url = parts.first, !url.isEmpty, !url.hasPrefix("data:"), parts.count > 1 else { return nil }
+            let descriptor = parts[1].trimmed
+            guard descriptor.hasSuffix("w"), let width = Int(descriptor.dropLast()), width > 0 else { return nil }
+            return (url, width)
+        }
+        if let fit = candidates.filter({ $0.width >= minWidth }).min(by: { $0.width < $1.width }) { return fit.url }
+        return candidates.max(by: { $0.width < $1.width })?.url
+    }
+
     private static func bestFromSrcset(_ srcset: String) -> String? {
         var best: (String, Double)?
         for candidate in srcset.split(separator: ",") {
