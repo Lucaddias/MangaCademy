@@ -202,6 +202,30 @@ struct CatalogLeanTests {
         #expect(LeanFeedServer.count("meta") == 0)
     }
 
+    @Test func catalogPageCacheSeparatesLanguageAndSearchQuery() throws {
+        let cache = CatalogPageCache()
+        let source = "test-scoped"
+        let query = CatalogFeed.Mode.search("a+b")
+        let portuguese = try #require(CatalogPageCache.key(sourceId: source, mode: query, filter: .portuguese, page: 1))
+        let all = try #require(CatalogPageCache.key(sourceId: source, mode: query, filter: .all, page: 1))
+        let otherQuery = try #require(
+            CatalogPageCache.key(sourceId: source, mode: .search("a b"), filter: .portuguese, page: 1)
+        )
+        let page = SourceMangaPage(
+            items: items(source: source, count: 1, run: UUID().uuidString, fullMetadata: true),
+            hasNextPage: false
+        )
+        cache.store(page, for: portuguese)
+        #expect(cache.page(for: portuguese) != nil)
+        #expect(cache.page(for: all) == nil)
+        #expect(cache.page(for: otherQuery) == nil)
+
+        cache.store(page, for: all)
+        cache.invalidate(sourceIds: [source], mode: query, filter: .portuguese)
+        #expect(cache.page(for: portuguese) == nil)
+        #expect(cache.page(for: all) != nil)
+    }
+
     /// Reabrir o Explorar reaproveita listagens e metadados; puxar para atualizar pede de novo.
     @Test func reopenReusesListingsAndVerifiedMetadata() async throws {
         LeanFeedServer.reset()

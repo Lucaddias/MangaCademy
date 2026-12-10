@@ -8,6 +8,13 @@ import Foundation
 final class CatalogPageCache {
     static let shared = CatalogPageCache()
 
+    struct Key: Hashable {
+        let sourceId: String
+        let mode: CatalogFeed.Mode
+        let filter: LanguageFilter
+        let page: Int
+    }
+
     private struct Entry {
         let page: SourceMangaPage
         let savedAt: Date
@@ -16,7 +23,7 @@ final class CatalogPageCache {
     private let ttl: TimeInterval
     private let limit: Int
     private let now: () -> Date
-    private var entries: [String: Entry] = [:]
+    private var entries: [Key: Entry] = [:]
 
     init(ttl: TimeInterval = 10 * 60, limit: Int = 400, now: @escaping () -> Date = Date.init) {
         self.ttl = ttl
@@ -24,15 +31,12 @@ final class CatalogPageCache {
         self.now = now
     }
 
-    static func key(sourceId: String, mode: CatalogFeed.Mode, page: Int) -> String? {
-        switch mode {
-        case .popular: return "\(sourceId)|popular|\(page)"
-        case .search(let query): return "\(sourceId)|search:\(TitleKey.normalize(query))|\(page)"
-        case .latest: return nil
-        }
+    static func key(sourceId: String, mode: CatalogFeed.Mode, filter: LanguageFilter, page: Int) -> Key? {
+        guard mode != .latest else { return nil }
+        return Key(sourceId: sourceId, mode: mode, filter: filter, page: page)
     }
 
-    func page(for key: String) -> SourceMangaPage? {
+    func page(for key: Key) -> SourceMangaPage? {
         guard let entry = entries[key] else { return nil }
         guard now().timeIntervalSince(entry.savedAt) < ttl else {
             entries[key] = nil
@@ -41,7 +45,7 @@ final class CatalogPageCache {
         return entry.page
     }
 
-    func store(_ page: SourceMangaPage, for key: String) {
+    func store(_ page: SourceMangaPage, for key: Key) {
         // Página vazia pode ser falha passageira da fonte: não vale guardar.
         guard !page.items.isEmpty else { return }
         if entries.count >= limit {
@@ -55,13 +59,9 @@ final class CatalogPageCache {
     }
 
     /// Esquece as páginas das fontes indicadas no modo indicado (atualização manual).
-    func invalidate(sourceIds: Set<String>, mode: CatalogFeed.Mode) {
+    func invalidate(sourceIds: Set<String>, mode: CatalogFeed.Mode, filter: LanguageFilter) {
         entries = entries.filter { key, _ in
-            guard let sourceId = key.split(separator: "|", maxSplits: 1).first.map(String.init),
-                  sourceIds.contains(sourceId) else { return true }
-            return Self.key(sourceId: sourceId, mode: mode, page: 0).map { prefix in
-                !key.hasPrefix(String(prefix.dropLast(1)))
-            } ?? true
+            !sourceIds.contains(key.sourceId) || key.mode != mode || key.filter != filter
         }
     }
 

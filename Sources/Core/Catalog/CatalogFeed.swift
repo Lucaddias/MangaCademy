@@ -15,7 +15,7 @@ import Observation
 @MainActor
 @Observable
 public final class CatalogFeed {
-    public enum Mode: Equatable {
+    public enum Mode: Hashable {
         case popular
         case latest
         case search(String)
@@ -188,7 +188,7 @@ public final class CatalogFeed {
         var sources = injectedSources ?? SourceRouter.shared.catalogSources(for: filter)
         if let sourceId { sources = sources.filter { $0.id == sourceId } }
         sourcesById = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        if refresh { pageCache?.invalidate(sourceIds: Set(sources.map(\.id)), mode: mode) }
+        if refresh { pageCache?.invalidate(sourceIds: Set(sources.map(\.id)), mode: mode, filter: filter) }
         queue = sources.map(Cursor.init)
         queueHead = 0
         totalSources = queue.count
@@ -335,7 +335,7 @@ public final class CatalogFeed {
         let mode = self.mode
         let source = cursor.source
         let taskId = UUID()
-        let cacheKey = pageCache == nil ? nil : CatalogPageCache.key(sourceId: source.id, mode: mode, page: page)
+        let cacheKey = pageCache == nil ? nil : CatalogPageCache.key(sourceId: source.id, mode: mode, filter: filter, page: page)
         if let cacheKey, let cached = pageCache?.page(for: cacheKey) {
             // Página pedida há pouco: entra sem ir à rede (na próxima volta, como uma resposta).
             pageTasks[taskId] = Task {
