@@ -52,12 +52,13 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     public func remove(_ urlString: String) {
+        let thumbnailKey = Self.storageKey(urlString, variant: .coverThumbnail)
         inFlightLock.withLock {
-            let prefix = "\(urlString)\n"
-            inFlight = inFlight.filter { $0.key != urlString && !$0.key.hasPrefix(prefix) }
+            let prefixes = [urlString + "\n", thumbnailKey + "\n"]
+            inFlight = inFlight.filter { entry in !prefixes.contains(where: entry.key.hasPrefix) }
         }
         try? fm.removeItem(at: path(for: urlString))
-        try? fm.removeItem(at: path(for: urlString + "#original"))
+        try? fm.removeItem(at: path(for: thumbnailKey))
     }
 
     /// Apaga capas e páginas lidas (os downloads ficam).
@@ -109,22 +110,22 @@ public final class ImageDiskStore: @unchecked Sendable {
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    /// Chave no disco: a capa cheia fica separada quando a chave da URL guarda a miniatura.
+    /// Miniaturas e quadros de GIF ficam separados dos arquivos originais.
     public static func storageKey(_ urlString: String, variant: ImageVariant) -> String {
-        variant == .coverFull && CoverURLOptimizer.hasThumbnail(urlString) ? urlString + "#original" : urlString
+        variant == .coverThumbnail ? urlString + "#miniatura" : urlString
     }
 
     /// Baixa (ou lê do disco) os bytes de uma imagem. Coalesce requisições concorrentes da mesma URL.
-    /// Capas (`.coverThumbnail`) pedem a miniatura do servidor quando há, guardada com a chave da
-    /// URL original; se ela falhar, baixa a original.
+    /// Capas pedem a miniatura do servidor quando há e voltam à original se ela falhar.
     public func fetch(urlString: String, referer: String?, variant: ImageVariant = .original) async -> Data? {
         let registration = chapters.registration(for: urlString)
-        let storageKey = registration == nil ? Self.storageKey(urlString, variant: variant) : urlString
-        if let cached = data(for: storageKey) { return cached }
+        let usesThumbnail = registration == nil && variant == .coverThumbnail
+        let storageKey = usesThumbnail ? Self.storageKey(urlString, variant: variant) : urlString
+        if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) { return cached }
         guard let url = URL(string: urlString) else { return nil }
         // Páginas baixadas e da Fonte Local já estão no aparelho.
         if url.isFileURL { return try? Data(contentsOf: url) }
-        let thumbnail = registration == nil && variant == .coverThumbnail
+        let thumbnail = usesThumbnail
             ? CoverURLOptimizer.thumbnail(for: urlString).flatMap(URL.init(string:)) : nil
         let category: NetworkCategory = registration == nil ? .cover : .page
         let key = inFlightKey(urlString: storageKey, referer: referer)
@@ -132,7 +133,7 @@ public final class ImageDiskStore: @unchecked Sendable {
             if let existing = inFlight[key] {
                 return existing
             }
-            if let cached = data(for: storageKey) {
+            if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) {
                 return Task<Data?, Never> { cached }
             }
             let newTask = Task.detached(priority: .userInitiated) { [self] () -> Data? in
@@ -143,16 +144,17 @@ public final class ImageDiskStore: @unchecked Sendable {
                 }
                 if let thumbnail {
                     // Resposta 200 que não é imagem (página de erro) também conta como falha.
-                    if let data = await Self.download(thumbnail, referer: referer, category: category), Self.isImage(data) {
+                    if let data = await Self.download(thumbnail, referer: referer, category: category, stopAfterFirstFrame: true), Self.isImage(data) {
                         self.store(data, for: storageKey)
                         return data
                     }
-                    guard let data = await Self.download(url, referer: referer, category: category) else { return nil }
-                    CoverURLOptimizer.recordFailure(host: thumbnail.host)
+                    guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: true),
+                          Self.isImage(data) else { return nil }
+                    CoverURLOptimizer.recordFailure(host: url.host)
                     self.store(data, for: storageKey)
                     return data
                 }
-                guard let data = await Self.download(url, referer: referer, category: category) else { return nil }
+                guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: usesThumbnail) else { return nil }
                 if let registration {
                     _ = self.chapters.store(data, for: urlString, expected: registration)
                 } else {
@@ -166,7 +168,9 @@ public final class ImageDiskStore: @unchecked Sendable {
         return await task.value
     }
 
-    private static func download(_ url: URL, referer: String?, category: NetworkCategory) async -> Data? {
+    private static func download(
+        _ url: URL, referer: String?, category: NetworkCategory, stopAfterFirstFrame: Bool
+    ) async -> Data? {
         var req = URLRequest(url: url, timeoutInterval: 20)
         // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
         let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
@@ -174,7 +178,7 @@ public final class ImageDiskStore: @unchecked Sendable {
         req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
         // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-        if category == .cover { return await streamCover(req) }
+        if stopAfterFirstFrame { return await streamCover(req) }
         guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         return data.isEmpty ? nil : data

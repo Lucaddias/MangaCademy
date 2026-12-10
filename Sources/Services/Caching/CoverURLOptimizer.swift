@@ -5,8 +5,8 @@ import Foundation
 /// às vezes vários MB), mas a grade e a impressão digital (96 px) não precisam disso.
 ///
 /// Só reescreve padrões conferidos nos servidores reais; o resto fica como está.
-/// Quem baixa (`ImageDiskStore`) guarda a miniatura com a chave da URL original e volta para a
-/// original se a miniatura falhar.
+/// Quem baixa (`ImageDiskStore`) separa as versões no cache e volta para a original se a
+/// miniatura falhar.
 public enum CoverURLOptimizer {
     /// Largura mínima pedida (px). Fontes com tamanhos fixos usam o menor ≥ isso, quando há.
     public static let targetWidth = 360
@@ -16,12 +16,23 @@ public enum CoverURLOptimizer {
     /// URL da miniatura, ou nil se não há variante menor conhecida (ou o servidor já recusou).
     public static func thumbnail(for urlString: String) -> String? {
         guard let host = URL(string: urlString)?.host?.lowercased(), !isBlocked(host) else { return nil }
+        if let declared = declaredThumbnails.object(forKey: urlString as NSString) {
+            return declared as String
+        }
         return rewrite(urlString)
     }
 
-    /// Há padrão de miniatura para a URL (mesmo que o domínio tenha sido bloqueado depois).
-    public static func hasThumbnail(_ urlString: String) -> Bool {
-        rewrite(urlString) != nil
+    private static let declaredThumbnails: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 1_024
+        return cache
+    }()
+
+    /// O HTML informa a miniatura, mas a referência persistida continua sendo a capa original.
+    static func registerThumbnail(_ thumbnail: String, for original: String) {
+        guard thumbnail != original, let url = URL(string: thumbnail),
+              let scheme = url.scheme, ["http", "https"].contains(scheme.lowercased()), url.host != nil else { return }
+        declaredThumbnails.setObject(thumbnail as NSString, forKey: original as NSString)
     }
 
     static func rewrite(_ urlString: String) -> String? {

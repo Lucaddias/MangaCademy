@@ -10,12 +10,14 @@ private final class ChunkedCoverProtocol: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     static var body = Data()
     static var delivered = 0
+    static var holdAfter: Int?
+    private let cancelled = DispatchSemaphore(value: 0)
     private var stopped = false
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "nbr1-gif.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let body = Self.lock.withLock { Self.body }
+        let (body, holdAfter) = Self.lock.withLock { (Self.body, Self.holdAfter) }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "image/gif", "Content-Length": "\(body.count)"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -27,12 +29,15 @@ private final class ChunkedCoverProtocol: URLProtocol, @unchecked Sendable {
                 offset += chunk.count
                 Self.lock.withLock { Self.delivered += chunk.count }
                 self.client?.urlProtocol(self, didLoad: chunk)
-                usleep(500)
+                if offset == holdAfter, self.cancelled.wait(timeout: .now() + 5) == .success { return }
             }
             self.client?.urlProtocolDidFinishLoading(self)
         }
     }
-    override func stopLoading() { Self.lock.withLock { stopped = true } }
+    override func stopLoading() {
+        Self.lock.withLock { stopped = true }
+        cancelled.signal()
+    }
 }
 
 /// GIF animado grande: um quadro desenhado seguido de muitos quadros de ruído (não comprimem).
@@ -41,9 +46,14 @@ private func animatedGIF(frames: Int, width: Int, height: Int) -> Data {
     let dest = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, frames, nil)!
     let first = coverArt(width: width, height: height).cgImage!
     CGImageDestinationAddImage(dest, first, nil)
-    var rng = SystemRandomNumberGenerator()
+    var seed: UInt32 = 1
     for _ in 1..<frames {
-        var pixels = (0..<(width * height * 4)).map { _ in UInt8.random(in: 0...255, using: &rng) }
+        var pixels = (0..<(width * height * 4)).map { _ -> UInt8 in
+            seed ^= seed << 13
+            seed ^= seed >> 17
+            seed ^= seed << 5
+            return UInt8(truncatingIfNeeded: seed)
+        }
         let ctx = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
@@ -183,7 +193,9 @@ struct CoverURLOptimizerTests {
         let doc = try #require(HTMLDocument(html: html, url: URL(string: "https://s.com/")))
         let img = try #require(doc.first("//img"))
         #expect(img.imageURL == "https://s.com/wp-content/uploads/capa.webp")
-        #expect(img.coverImageURL == "https://s.com/wp-content/uploads/capa-400x533.webp")
+        let original = try #require(img.coverImageURL)
+        #expect(original == img.imageURL)
+        #expect(CoverURLOptimizer.thumbnail(for: original) == "https://s.com/wp-content/uploads/capa-400x533.webp")
     }
 
     // MARK: - Download (economia medida no servidor falso)
@@ -209,11 +221,11 @@ struct CoverURLOptimizerTests {
         ImageDiskStore.shared.remove(original)
         CoverStubProtocol.lock.withLock { CoverStubProtocol.bytes = 0 }
 
-        // Depois: só a miniatura, guardada com a chave da URL original (grade e dHash usam a mesma).
+        // Depois: só a miniatura (grade e dHash usam a mesma chave).
         let after = await ImageDiskStore.shared.fetch(urlString: original, referer: nil, variant: .coverThumbnail)
         let bytesAfter = CoverStubProtocol.served
         #expect(after == small)
-        #expect(ImageDiskStore.shared.data(for: original) == small)
+        #expect(ImageDiskStore.shared.data(for: ImageDiskStore.storageKey(original, variant: .coverThumbnail)) == small)
         #expect(CoverStubProtocol.count(thumb) == 1)
         #expect(bytesAfter * 10 < bytesBefore)
         print("NBR1_COVER_BYTES antes=\(bytesBefore) depois=\(bytesAfter)")
@@ -242,7 +254,7 @@ struct CoverURLOptimizerTests {
         #expect(data == big)
         #expect(CoverStubProtocol.count(thumb) == 1)
         #expect(CoverStubProtocol.count(original) == 1)
-        // Fica em cache com a chave original: não tenta de novo.
+        // A grade reaproveita o fallback guardado no cache da miniatura.
         _ = await ImageDiskStore.shared.fetch(urlString: original, referer: nil, variant: .coverThumbnail)
         #expect(CoverStubProtocol.count(thumb) == 1)
     }
@@ -301,9 +313,9 @@ struct CoverURLOptimizerTests {
         let full = await ImageDiskStore.shared.fetch(urlString: original, referer: nil, variant: .coverFull)
         #expect(grid == small)
         #expect(full == big)
-        // A capa cheia não sobrescreve a miniatura da grade.
-        #expect(ImageDiskStore.shared.data(for: original) == small)
-        #expect(ImageDiskStore.shared.data(for: ImageDiskStore.storageKey(original, variant: .coverFull)) == big)
+        // A capa cheia fica na chave original e não sobrescreve a miniatura da grade.
+        #expect(ImageDiskStore.shared.data(for: ImageDiskStore.storageKey(original, variant: .coverThumbnail)) == small)
+        #expect(ImageDiskStore.shared.data(for: original) == big)
     }
 
     @Test func pagesNeverGetThumbnails() async {
@@ -324,19 +336,21 @@ struct CoverURLOptimizerTests {
 
     @Test func animatedGIFCoverStopsAfterFirstFrame() async throws {
         let gif = animatedGIF(frames: 12, width: 300, height: 450)
+        let holdAfter = 512 << 10
         let url = "https://nbr1-gif.invalid/\(UUID().uuidString).gif"
         ChunkedCoverProtocol.lock.withLock {
             ChunkedCoverProtocol.body = gif
             ChunkedCoverProtocol.delivered = 0
+            ChunkedCoverProtocol.holdAfter = holdAfter
         }
         URLProtocol.registerClass(ChunkedCoverProtocol.self)
         defer {
             URLProtocol.unregisterClass(ChunkedCoverProtocol.self)
+            ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.holdAfter = nil }
             ImageDiskStore.shared.remove(url)
         }
 
         let data = try #require(await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail))
-        try await Task.sleep(for: .milliseconds(200))
         let delivered = ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.delivered }
         print("NBR1_GIF_BYTES arquivo=\(gif.count) baixado=\(delivered)")
         // Antes vinha o arquivo inteiro; agora só o começo, com o quadro 0 inteiro.
@@ -344,6 +358,11 @@ struct CoverURLOptimizerTests {
         #expect(data.count < gif.count)
         #expect(CoverFingerprint.hash(data: data) == CoverFingerprint.hash(data: gif))
         #expect(UIImage(data: data) != nil)
+
+        // A mesma URL, aberta na tela da capa, ainda fornece o arquivo completo.
+        ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.holdAfter = nil }
+        let full = await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverFull)
+        #expect(full == gif)
     }
 
     @Test func nonGIFCoversStillDownloadCompletely() async throws {

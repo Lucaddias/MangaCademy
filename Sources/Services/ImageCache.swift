@@ -18,6 +18,11 @@ public final class ImageCache {
     }
     
     public func image(for urlString: String) -> UIImage? {
+        cachedImage(for: ImageDiskStore.storageKey(urlString, variant: .coverThumbnail))
+            ?? cachedImage(for: urlString)
+    }
+
+    private func cachedImage(for urlString: String) -> UIImage? {
         let key = NSString(string: urlString)
         if let memoryImage = memoryCache.object(forKey: key) {
             return memoryImage
@@ -55,7 +60,8 @@ public final class ImageCache {
 
     private func load(urlString: String, referer: String?, variant: ImageVariant) async -> UIImage? {
         let key = ImageDiskStore.storageKey(urlString, variant: variant)
-        if let cached = image(for: key) {
+        let cached = variant == .coverThumbnail ? image(for: urlString) : cachedImage(for: key)
+        if let cached {
             return cached
         }
         guard let data = await disk.fetch(urlString: urlString, referer: referer, variant: variant),

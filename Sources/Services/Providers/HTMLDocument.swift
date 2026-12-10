@@ -178,15 +178,15 @@ public struct HTMLElement {
         return absAttr("src")
     }
 
-    /// Como `imageURL`, mas para capas: do `srcset` (tamanhos que o WordPress já gerou), pega a menor
-    /// variante que ainda fica nítida na grade em vez da maior (que costuma ser a original).
+    /// Mantém a URL usada no detalhe e registra a variante menor do `srcset` para a grade.
     public var coverImageURL: String? {
+        guard let original = imageURL else { return nil }
         if let srcset = (attr("data-srcset") ?? attr("srcset"))?.nilIfEmpty,
            let pick = Self.coverFromSrcset(srcset, minWidth: CoverURLOptimizer.minSrcsetWidth),
-           let abs = document.absolute(pick) {
-            return abs
+           let thumbnail = document.absolute(pick) {
+            CoverURLOptimizer.registerThumbnail(thumbnail, for: original)
         }
-        return imageURL
+        return original
     }
 
     /// Menor candidato com largura ≥ `minWidth` (ou o maior, se nenhum chega lá).
