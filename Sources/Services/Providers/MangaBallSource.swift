@@ -91,8 +91,21 @@ public final class MangaBallSource: ThemeSource, MangaSource {
     /// Mesma prioridade do site: a capa hospedada por ele, depois os espelhos externos.
     static func coverURL(_ image: [String: Any]?) -> String? {
         guard let image else { return nil }
-        if let path = image.dict("cover")?.string("path")?.trimmed.replacingOccurrences(of: "\\", with: "/"), !path.isEmpty {
-            return path.hasPrefix("http") ? path : coverBase + path
+        if let cover = image.dict("cover"),
+           let path = cover.string("path")?.trimmed.replacingOccurrences(of: "\\", with: "/"), !path.isEmpty {
+            let original = path.hasPrefix("http") ? path : coverBase + path
+            if let url = URL(string: original),
+               url.host == "bulbasaur.poke-black-and-white.net",
+               url.lastPathComponent.hasPrefix("cover_"),
+               url.pathExtension == "webp",
+               (cover.int("size") ?? 0) > 0,
+               let mirror = image.string("cdn_mangadex"),
+               let mirrorURL = URL(string: mirror),
+               ImageDiskStore.isMangaDexCover(mirrorURL),
+               let thumbnail = CoverURLOptimizer.rewrite(mirror) {
+                CoverURLOptimizer.registerThumbnail(thumbnail, for: original)
+            }
+            return original
         }
         return ["file", "cdn_mangadex", "cdn_mangaupdate", "cdn_mangaupdates"].lazy.compactMap { image.string($0)?.nilIfEmpty }.first
     }

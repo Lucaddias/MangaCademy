@@ -134,6 +134,24 @@ struct EngineParserTests {
         #expect(MangaBallSource.date("2026") == nil)
     }
 
+    @Test func mangaBallKeepsOriginalButRegistersPublicThumbnail() throws {
+        let original = "https://bulbasaur.poke-black-and-white.net/covers/test/cover_123.webp"
+        let mirror = "https://uploads.mangadex.org/covers/test/file.png"
+        let cover: [String: Any] = ["path": "test/cover_123.webp", "size": 900_000]
+        let image: [String: Any] = ["cover": cover, "cdn_mangadex": mirror]
+        #expect(MangaBallSource.coverURL(image) == original)
+        #expect(CoverURLOptimizer.thumbnail(for: original) == mirror + ".256.jpg")
+
+        let thumbnail = try #require(URL(string: mirror + ".256.jpg"))
+        let alternateRequest = ImageDiskStore.imageRequest(thumbnail, referer: "https://mangaball.com/")
+        #expect(alternateRequest.value(forHTTPHeaderField: "User-Agent") == "MangaCademy-iOS/1.0")
+        #expect(alternateRequest.value(forHTTPHeaderField: "Referer") == nil)
+
+        let originalURL = try #require(URL(string: original))
+        let originalRequest = ImageDiskStore.imageRequest(originalURL, referer: "https://mangaball.com/")
+        #expect(originalRequest.value(forHTTPHeaderField: "Referer") == "https://mangaball.com/")
+    }
+
     @Test func globalComixAndComicFuryDates() {
         #expect(GlobalComixSource.date("2026-10-26 13:00:00") == utc(2026, 10, 26, 13))
         #expect(ComicFurySource.date("29th Jul 2024, 5:15 PM") == utc(2024, 7, 29, 17, 15))
