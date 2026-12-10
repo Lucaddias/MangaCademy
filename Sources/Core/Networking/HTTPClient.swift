@@ -24,8 +24,10 @@ public final class HTTPClient {
 
     private let session: URLSession
 
-    public init() {
+    /// `protocolClasses` só para testes: respostas falsas sem registrar `URLProtocol` global.
+    public init(protocolClasses: [AnyClass] = []) {
         let config = URLSessionConfiguration.default
+        if !protocolClasses.isEmpty { config.protocolClasses = protocolClasses + (config.protocolClasses ?? []) }
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40
         config.httpMaximumConnectionsPerHost = 4

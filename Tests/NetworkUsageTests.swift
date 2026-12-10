@@ -117,14 +117,15 @@ struct NBRLiveBenchmark {
         })
 
         let library = Array(explored.prefix(6))
+        var synced: [String: [String: Date]] = [:]
         report.phases.append(await measure("5-atualizar-biblioteca") {
-            await updateLibrary(library)
+            synced = await updateLibrary(library, synced: [:])
         })
         report.phases.append(await measure("6-reabrir-explorar") {
             _ = await browse(feed, mode: .popular, target: 60)
         })
         report.phases.append(await measure("7-atualizar-biblioteca-de-novo") {
-            await updateLibrary(library)
+            _ = await updateLibrary(library, synced: synced)
         })
 
         let encoder = JSONEncoder()
@@ -206,22 +207,35 @@ struct NBRLiveBenchmark {
         }
     }
 
-    /// Mesmo carregamento do `LibraryUpdater.fetch`: idioma preferido, sem outros idiomas, até 4 fontes.
-    private func updateLibrary(_ works: [UnifiedWork]) async {
+    /// Mesmo carregamento do `LibraryUpdater.fetch` (`LibraryChapterRefresh`), com o idioma preferido.
+    /// `synced` = o que cada obra já tem salvo (id → referência → envio mais novo), como na segunda rodada
+    /// do app depois de gravar a primeira. Devolve o mesmo mapa depois desta rodada.
+    private func updateLibrary(_ works: [UnifiedWork], synced: [String: [String: Date]]) async -> [String: [String: Date]] {
         let filter = self.filter
-        await withTaskGroup(of: Void.self) { group in
+        let round = LibraryChapterRefresh.Round()
+        return await withTaskGroup(of: (String, [String: Date]?).self) { group in
             for work in works {
+                let known = synced[work.id]
                 group.addTask {
-                    let loader = WorkLoader(
+                    let request = LibraryChapterRefresh.Request(
                         work: work,
-                        filter: filter,
-                        lookupOtherLanguages: false,
                         preferredLanguage: "pt-BR",
-                        maxRefs: 4
+                        latestKnownUploads: known ?? [:]
                     )
-                    await loader.load()
+                    let state = await LibraryChapterRefresh.load(request, filter: filter, round: round)
+                    guard !state.chapters.isEmpty else { return (work.id, nil) }
+                    var latest = known ?? [:]
+                    for chapter in state.chapters {
+                        guard let date = chapter.uploadDate else { continue }
+                        let ref = "\(chapter.sourceId):\(chapter.mangaRemoteUrl)"
+                        latest[ref] = max(latest[ref] ?? .distantPast, date)
+                    }
+                    return (work.id, latest)
                 }
             }
+            var result: [String: [String: Date]] = [:]
+            for await (id, latest) in group { if let latest { result[id] = latest } }
+            return result
         }
     }
 }

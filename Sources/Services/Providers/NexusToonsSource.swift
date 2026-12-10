@@ -8,11 +8,12 @@ public final class NexusToonsSource: MangaSource {
     public let baseUrl: String
 
     private let pageSize = 20
-    private let http = HTTPClient.shared
+    private let http: HTTPClient
     private let crypto = OrionCrypto.shared
 
-    public init(baseUrl: String = "https://nexustoons.com") {
+    public init(baseUrl: String = "https://nexustoons.com", http: HTTPClient = .shared) {
         self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+        self.http = http
     }
 
     private var headers: [String: String] { ["Referer": "\(baseUrl)/"] }
@@ -123,23 +124,49 @@ public final class NexusToonsSource: MangaSource {
         )
 
         let chapters: [SourceChapterItem] = manga.array("chapters").enumerated().compactMap { idx, ch in
-            guard let chId = ch.string("id") else { return nil }
-            let number = ch.string("number") ?? "\(idx + 1)"
-            var name = "Capítulo \(number)"
-            if let title = ch.string("title")?.nilIfEmpty { name += ": \(title)" }
-            return SourceChapterItem(
-                remoteUrl: chId,
-                name: name,
-                chapterNumber: Double(number) ?? ChapterNumberParser.parse(name),
-                orderIndex: idx,
-                scanlator: "NexusToons",
-                uploadDate: ch.string("createdAt").flatMap(DateParsing.iso),
-                language: language,
-                sourceId: id,
-                mangaRemoteUrl: remoteUrl
-            )
+            chapter(ch, index: idx, remoteUrl: remoteUrl)
         }
         return (detail, chapters)
+    }
+
+    private func chapter(_ ch: [String: Any], index: Int, remoteUrl: String) -> SourceChapterItem? {
+        guard let chId = ch.string("id") else { return nil }
+        let number = ch.string("number") ?? "\(index + 1)"
+        var name = "Capítulo \(number)"
+        if let title = ch.string("title")?.nilIfEmpty { name += ": \(title)" }
+        return SourceChapterItem(
+            remoteUrl: chId,
+            name: name,
+            chapterNumber: Double(number) ?? ChapterNumberParser.parse(name),
+            orderIndex: index,
+            scanlator: "NexusToons",
+            uploadDate: ch.string("createdAt").flatMap(DateParsing.iso),
+            language: language,
+            sourceId: id,
+            mangaRemoteUrl: remoteUrl
+        )
+    }
+
+    /// Só os mais recentes: a busca devolve, em ~1–3 KB por obra, os últimos capítulos de cada uma.
+    /// Os detalhes trazem a lista inteira cifrada (de 100 KB a mais de 1,5 MB numa obra longa).
+    /// Sem o pedido de "só os mais recentes", ou se a busca não achar a obra, usa os detalhes.
+    public var supportsRecentChapterList: Bool { true }
+
+    public func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]? {
+        guard limit != nil else { return nil }
+        let query = remoteUrl.replacingOccurrences(of: "-", with: " ")
+        guard let json = try await http.json(
+            "\(baseUrl)/api/mangas?search=\(HTTPClient.queryEncode(query))&page=1&limit=3", headers: headers
+        ) as? [String: Any],
+            let item = json.array("data").first(where: { $0.string("slug") == remoteUrl }),
+            !ContentFilter.isAdult(genres: Self.genres(item)) else { return nil }
+        // Mais novo primeiro, como nos detalhes.
+        let latest = item.array("chapters").sorted {
+            ($0.string("createdAt") ?? "", Double($0.string("number") ?? "") ?? -1)
+                > ($1.string("createdAt") ?? "", Double($1.string("number") ?? "") ?? -1)
+        }
+        let chapters = latest.enumerated().compactMap { chapter($1, index: $0, remoteUrl: remoteUrl) }
+        return chapters.isEmpty ? nil : chapters
     }
 
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {
