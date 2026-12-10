@@ -160,7 +160,8 @@ struct CatalogLeanTests {
     }
 
     /// A capa só é baixada quando pode decidir uma fusão; a fusão por capa continua acontecendo.
-    @Test func coverFingerprintOnlyForFusionCandidates() async throws {
+    @Test(arguments: [false, true])
+    func coverFingerprintOnlyForFusionCandidates(withCachedMetadata: Bool) async throws {
         LeanFeedServer.reset()
         URLProtocol.registerClass(LeanFeedServer.self)
         defer { URLProtocol.unregisterClass(LeanFeedServer.self) }
@@ -171,6 +172,17 @@ struct CatalogLeanTests {
                                     coverUrl: "https://\(LeanFeedServer.host)/cover/\(run)/a/k?art=7", hasFullMetadata: true)
         let second = SourceMangaItem(sourceId: b, remoteUrl: "/k", title: "Kagurabachi",
                                      coverUrl: "https://\(LeanFeedServer.host)/cover/\(run)/b/k?art=7", hasFullMetadata: true)
+        if withCachedMetadata {
+            for item in [first, second] {
+                MetadataCache.shared.store(
+                    refId: item.id,
+                    altTitles: [],
+                    genres: [],
+                    coverUrl: item.coverUrl,
+                    coverHash: nil
+                )
+            }
+        }
         let sources = [
             LeanSource(id: a, pages: [[first] + items(source: a, count: 10, run: run, fullMetadata: true)]),
             LeanSource(id: b, pages: [[second] + items(source: b, count: 10, run: run, fullMetadata: true)]),

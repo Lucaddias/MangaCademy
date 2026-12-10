@@ -354,7 +354,9 @@ public final class CatalogFeed {
                 case .search(let query): pageResult = try await source.search(query: query, page: page)
                 }
                 result = .success(pageResult)
-                if let cacheKey { self.pageCache?.store(pageResult, for: cacheKey) }
+                if let cacheKey, !Task.isCancelled, gen == self.generation {
+                    self.pageCache?.store(pageResult, for: cacheKey)
+                }
             } catch {
                 result = .failure(error)
             }
@@ -501,6 +503,7 @@ public final class CatalogFeed {
             while !Task.isCancelled, gen == self.generation {
                 let jobs = self.coverJobs(for: result.item, hash: result.coverHash)
                 if jobs.isEmpty { break }
+                self.hashTried.formUnion(jobs.map { $0.refId ?? result.item.id })
                 let hashes = await Self.hashCovers(jobs)
                 guard !Task.isCancelled, gen == self.generation else { break }
                 for (job, hash) in zip(jobs, hashes) {
@@ -529,7 +532,7 @@ public final class CatalogFeed {
             guard let url, !url.isEmpty, !CoverFingerprint.looksLikePlaceholder(url) else { return nil }
             return url
         }
-        if hash == nil, let url = usable(item.coverUrl), hashTried.insert(item.id).inserted {
+        if hash == nil, let url = usable(item.coverUrl), !hashTried.contains(item.id) {
             jobs.append(CoverJob(refId: nil, sourceId: item.sourceId, url: url,
                                  referer: sourcesById[item.sourceId]?.imageReferer))
         }
@@ -538,7 +541,6 @@ public final class CatalogFeed {
             guard !refs.contains(where: { merger.hasCoverHash(refId: $0.id) }) else { continue }
             guard let ref = refs.first(where: { usable($0.coverUrl) != nil && !hashTried.contains($0.id) }),
                   let url = ref.coverUrl else { continue }
-            hashTried.insert(ref.id)
             jobs.append(CoverJob(refId: ref.id, sourceId: ref.sourceId, url: url,
                                  referer: sourcesById[ref.sourceId]?.imageReferer))
         }
