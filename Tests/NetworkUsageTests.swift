@@ -427,6 +427,10 @@ struct NBRLiveBenchmark {
         while clock.now < deadline, feed.works.count < target, !feed.isExhausted {
             try? await Task.sleep(for: .milliseconds(250))
         }
+        // A fila pode esgotar antes da publicação final de obras, agrupada em 150 ms.
+        if feed.isExhausted && feed.works.count < target {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
         let works = Array(feed.works.prefix(target))
         // Para as consultas que ainda estão em andamento (fonte inexistente = fila vazia).
         feed.reset(filter: filter, mode: mode, sourceId: "nbr.stop")
