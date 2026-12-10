@@ -306,7 +306,7 @@ public final class ReaderSettings {
         skipDuplicates = value("reader_skip_dupes", false)
         preloadCount = value("reader_preload_count", 4)
         preloadOnlyOnWifi = value("reader_preload_wifi", false)
-        dataSaver = DataSaverMode(rawValue: value("reader_data_saver", "")) ?? .automatic
+        dataSaver = DataSaverMode(rawValue: value("reader_data_saver", "")) ?? .off
         alwaysShowTransition = value("reader_always_transition", false)
         tapZonesExplained = value("reader_tap_zones_explained", false)
     }

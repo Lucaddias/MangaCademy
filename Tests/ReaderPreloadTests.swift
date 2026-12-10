@@ -126,7 +126,7 @@ struct ReaderPreloadTests {
         #expect(DataSaverMode.on.isActive(prefersDataSaving: false))
         #expect(!DataSaverMode.off.isActive(prefersDataSaving: true))
         let defaults = UserDefaults(suiteName: "reader-ds-\(UUID().uuidString)")!
-        #expect(ReaderSettings(defaults: defaults).dataSaver == .automatic)
+        #expect(ReaderSettings(defaults: defaults).dataSaver == .off)
     }
 
     // MARK: - Economia de dados

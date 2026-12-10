@@ -70,6 +70,7 @@ final class ReaderViewModel {
         prefetcher.cancelAll()
         nextChapterTask?.cancel()
         nextChapterTask = nil
+        loadingNextIndex = nil
         saveProgress()
         updateCacheRetention(closing: true)
         AutoDownloader.deleteRead(
@@ -268,7 +269,7 @@ final class ReaderViewModel {
 
     /// Carrega o próximo capítulo no fim da lista, para a leitura continuar sem parar.
     func appendNextChapter(force: Bool = false) {
-        guard let last = segments.last, loadingNextIndex == nil,
+        guard readerActive, let last = segments.last, loadingNextIndex == nil,
               let next = nextChapterIndex(after: last.chapterIndex) else { return }
         if !force && nextLoadError != nil { return }
         loadingNextIndex = next
@@ -277,9 +278,18 @@ final class ReaderViewModel {
             let diagnostics = OperationalDiagnostics.shared
             let operation = diagnostics.begin("next_chapter_page_list", screen: "reader")
             var result: DiagnosticEvent.Result = .abandoned
-            defer { diagnostics.end(operation, result) }
+            defer {
+                diagnostics.end(operation, result)
+                // Uma carga cancelada não pode limpar o estado da carga que a substituiu.
+                if !Task.isCancelled {
+                    loadingNextIndex = nil
+                    nextChapterTask = nil
+                    prefetchAhead()
+                }
+            }
             do {
                 let segment = try await loadSegment(next)
+                guard !Task.isCancelled else { return }
                 if readerActive && segments.last?.chapterIndex == last.chapterIndex {
                     result = .success
                     segments.append(segment)
@@ -290,8 +300,6 @@ final class ReaderViewModel {
                 result = .classify(error)
                 if readerActive && !Task.isCancelled { nextLoadError = error.localizedDescription }
             }
-            loadingNextIndex = nil
-            if !Task.isCancelled { prefetchAhead() }
         }
     }
 
