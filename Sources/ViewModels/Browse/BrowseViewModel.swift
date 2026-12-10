@@ -46,7 +46,7 @@ final class BrowseViewModel {
         return sources
     }
 
-    func reload(sourceId: String?, context: ModelContext) {
+    func reload(sourceId: String?, context: ModelContext, refresh: Bool = false) {
         let safety = LocalIdentitySafety.Gate(context: context)
         feed.canMergeIdentities = { identities in safety.decide(identities) }
         feed.onLatestPage = { items in LibraryUpdater.shared.observeRecent(items, context: context) }
@@ -56,6 +56,6 @@ final class BrowseViewModel {
         } else {
             mode = sort == .popular ? .popular : .latest
         }
-        feed.reset(filter: .all, mode: mode, sourceId: sourceId)
+        feed.reset(filter: .all, mode: mode, sourceId: sourceId, refresh: refresh)
     }
 }

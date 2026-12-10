@@ -50,6 +50,14 @@ public final class HTTPClient {
         self.init(configuration: config, responseCache: .shared)
     }
 
+    /// Usa protocolos de teste sem compartilhar o cache da sessão de produção.
+    public convenience init(protocolClasses: [AnyClass]) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
+        config.urlCache = nil
+        self.init(configuration: config, responseCache: HTTPResponseCache(directory: nil))
+    }
+
     init(configuration config: URLSessionConfiguration, responseCache: HTTPResponseCache) {
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40

@@ -55,7 +55,7 @@ public final class ZeistMangaSource: ThemeSource, MangaSource {
         }
         if let html = entry.dict("content")?.string("$t"),
            let doc = HTMLDocument(html: html, url: URL(string: baseUrl)) {
-            return doc.first("//img")?.imageURL
+            return doc.first("//img")?.coverImageURL
         }
         return nil
     }
@@ -90,7 +90,7 @@ public final class ZeistMangaSource: ThemeSource, MangaSource {
             description: description,
             genres: genres,
             status: StatusParser.parse(doc.first("//span[@data-status]")?.text),
-            coverUrl: doc.first("//meta[@property='og:image']")?.attr("content") ?? doc.first("//*[\(cls("thumb"))]//img")?.imageURL
+            coverUrl: doc.first("//meta[@property='og:image']")?.attr("content") ?? doc.first("//*[\(cls("thumb"))]//img")?.coverImageURL
         )
     }
 

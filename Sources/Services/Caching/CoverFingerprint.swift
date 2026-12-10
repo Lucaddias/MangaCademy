@@ -67,11 +67,13 @@ public final class ImageDiskStore: @unchecked Sendable {
     }
 
     public func remove(_ urlString: String) {
+        let thumbnailKey = Self.storageKey(urlString, variant: .coverThumbnail)
         inFlightLock.withLock {
-            let prefix = "\(urlString)\n"
-            inFlight = inFlight.filter { $0.key != urlString && !$0.key.hasPrefix(prefix) }
+            let prefixes = [urlString + "\n", thumbnailKey + "\n"]
+            inFlight = inFlight.filter { entry in !prefixes.contains(where: entry.key.hasPrefix) }
         }
         try? fm.removeItem(at: path(for: urlString))
+        try? fm.removeItem(at: path(for: thumbnailKey))
     }
 
     /// Apaga capas e páginas lidas (os downloads ficam).
@@ -123,19 +125,30 @@ public final class ImageDiskStore: @unchecked Sendable {
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
+    /// Miniaturas e quadros de GIF ficam separados dos arquivos originais.
+    public static func storageKey(_ urlString: String, variant: ImageVariant) -> String {
+        variant == .coverThumbnail ? urlString + "#miniatura" : urlString
+    }
+
     /// Baixa (ou lê do disco) os bytes de uma imagem. Coalesce requisições concorrentes da mesma URL.
-    public func fetch(urlString: String, referer: String?) async -> Data? {
+    /// Capas pedem a miniatura do servidor quando há e voltam à original se ela falhar.
+    public func fetch(urlString: String, referer: String?, variant: ImageVariant = .original) async -> Data? {
         let registration = chapters.registration(for: urlString)
-        if let cached = data(for: urlString) { return cached }
+        let usesThumbnail = registration == nil && variant == .coverThumbnail
+        let storageKey = usesThumbnail ? Self.storageKey(urlString, variant: variant) : urlString
+        if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) { return cached }
         guard let url = URL(string: urlString) else { return nil }
         // Páginas baixadas e da Fonte Local já estão no aparelho.
         if url.isFileURL { return try? Data(contentsOf: url) }
-        let key = inFlightKey(urlString: urlString, referer: referer)
+        let thumbnail = usesThumbnail
+            ? CoverURLOptimizer.thumbnail(for: urlString).flatMap(URL.init(string:)) : nil
+        let category: NetworkCategory = registration == nil ? .cover : .page
+        let key = inFlightKey(urlString: storageKey, referer: referer)
         let task: Task<Data?, Never> = inFlightLock.withLock {
             if let existing = inFlight[key] {
                 return existing
             }
-            if let cached = data(for: urlString) {
+            if let cached = data(for: storageKey) ?? (usesThumbnail ? data(for: urlString) : nil) {
                 return Task<Data?, Never> { cached }
             }
             let newTask = Task.detached(priority: .userInitiated) { [self] () -> Data? in
@@ -144,20 +157,23 @@ public final class ImageDiskStore: @unchecked Sendable {
                         _ = self.inFlight.removeValue(forKey: key)
                     }
                 }
-                var req = URLRequest(url: url, timeoutInterval: 20)
-                // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
-                let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
-                req.setValue(isMangaDexHome ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent, forHTTPHeaderField: "User-Agent")
-                req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
-                if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-                guard let (data, response) = try? await Self.session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-                guard !data.isEmpty else { return nil }
+                if let thumbnail {
+                    // Resposta 200 que não é imagem (página de erro) também conta como falha.
+                    if let data = await Self.download(thumbnail, referer: referer, category: category, stopAfterFirstFrame: true), Self.isImage(data) {
+                        self.store(data, for: storageKey)
+                        return data
+                    }
+                    guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: true),
+                          Self.isImage(data) else { return nil }
+                    CoverURLOptimizer.recordFailure(host: url.host)
+                    self.store(data, for: storageKey)
+                    return data
+                }
+                guard let data = await Self.download(url, referer: referer, category: category, stopAfterFirstFrame: usesThumbnail) else { return nil }
                 if let registration {
                     _ = self.chapters.store(data, for: urlString, expected: registration)
                 } else {
-                    self.store(data, for: urlString)
+                    self.store(data, for: storageKey)
                 }
                 return data
             }
@@ -166,6 +182,75 @@ public final class ImageDiskStore: @unchecked Sendable {
         }
         return await task.value
     }
+
+    private static func download(
+        _ url: URL, referer: String?, category: NetworkCategory, stopAfterFirstFrame: Bool
+    ) async -> Data? {
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        // Servidores MangaDex@Home recusam User-Agent de navegador falsificado (respondem 404)
+        let isMangaDexHome = url.host?.hasSuffix("mangadex.network") == true
+        req.setValue(isMangaDexHome ? "MangaCademy-iOS/1.0" : HTTPClient.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
+        if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
+        if stopAfterFirstFrame { return await streamCover(req) }
+        guard let (data, response) = try? await Self.session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+        return data.isEmpty ? nil : data
+    }
+
+    /// Capas GIF animadas chegam a dezenas de MB (uma de 59 MB no Monte Tai), mas o app só mostra
+    /// o primeiro quadro (`UIImage(data:)` e a impressão digital usam o quadro 0). O download para
+    /// assim que ele está completo; os outros formatos vêm inteiros, como antes.
+    private static func streamCover(_ req: URLRequest) async -> Data? {
+        guard let (bytes, response) = try? await Self.session.bytes(for: req, delegate: NetworkUsageMeter.shared.delegate(for: .cover)) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            bytes.task.cancel()
+            return nil
+        }
+        var buffer: [UInt8] = []
+        if response.expectedContentLength > 0 { buffer.reserveCapacity(Int(min(response.expectedContentLength, 8 << 20))) }
+        var isGIF: Bool?
+        var nextCheck = 64 << 10
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if isGIF == nil, buffer.count == 4 { isGIF = buffer == Array("GIF8".utf8) }
+                // Checagens cada vez mais espaçadas: o quadro 0 costuma vir nos primeiros KB.
+                if isGIF == true, buffer.count >= nextCheck {
+                    nextCheck *= 2
+                    if firstFrameComplete(Data(buffer)) {
+                        bytes.task.cancel()
+                        break
+                    }
+                }
+            }
+        } catch {
+            return nil
+        }
+        return buffer.isEmpty ? nil : Data(buffer)
+    }
+
+    /// O quadro 0 de um GIF terminou quando o ImageIO já enxerga o começo do quadro seguinte.
+    static func firstFrameComplete(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) >= 2 && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    }
+
+    static func isImage(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+}
+
+/// Que versão da imagem baixar.
+public enum ImageVariant: Sendable {
+    /// Exatamente a URL pedida (páginas e imagens soltas).
+    case original
+    /// Capa para grade e impressão digital: a miniatura do servidor, quando há.
+    case coverThumbnail
+    /// Capa em tamanho cheio (tela da capa).
+    case coverFull
 }
 
 /// "Impressão digital" da capa (dHash de 64 bits): a mesma arte redimensionada ou recomprimida
@@ -178,7 +263,7 @@ public enum CoverFingerprint {
 
     public static func hash(urlString: String?, referer: String?) async -> UInt64? {
         guard let urlString, !looksLikePlaceholder(urlString) else { return nil }
-        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer) else { return nil }
+        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, variant: .coverThumbnail) else { return nil }
         return hash(data: data)
     }
 
