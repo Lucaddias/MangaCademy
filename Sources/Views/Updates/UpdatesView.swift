@@ -297,7 +297,7 @@ struct UpdateSettingsView: View {
             } footer: {
                 Text("Se o iOS atrasar, roda ao abrir o app. As notificações mostram os capítulos novos das obras da biblioteca.")
             }
-            Section("Pular obras") {
+            Section {
                 Toggle("Completas", isOn: diagnosticBinding($settings.skipCompleted, "updates_skip_completed"))
                 .diagnosticControl("updates_skip_completed")
                 Toggle("Não iniciadas", isOn: diagnosticBinding($settings.skipNotStarted, "updates_skip_not_started"))
@@ -306,6 +306,16 @@ struct UpdateSettingsView: View {
                 .diagnosticControl("updates_skip_with_unread")
                 Toggle("Fora da previsão de lançamento", isOn: diagnosticBinding($settings.skipOutsidePrediction, "updates_skip_outside_prediction"))
                 .diagnosticControl("updates_skip_outside_prediction")
+            } header: {
+                Text("Pular obras")
+            } footer: {
+                Text("Completas inclui as canceladas. Elas ainda avisam capítulo novo quando ele aparece em Recentes.")
+            }
+            Section {
+                Toggle("Verificar menos as obras paradas", isOn: diagnosticBinding($settings.throttleInactive, "updates_throttle_inactive"))
+                .diagnosticControl("updates_throttle_inactive")
+            } footer: {
+                Text("Obras sem leitura há mais de 30 dias são verificadas no máximo a cada 3 dias.")
             }
             Section {
                 Toggle("Atualizar capa, sinopse e status", isOn: diagnosticBinding($settings.refreshMetadata, "updates_refresh_metadata"))

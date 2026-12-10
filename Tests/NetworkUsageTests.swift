@@ -182,8 +182,11 @@ struct NBRLiveBenchmark {
         let manifestLibrary = loadedManifest?.libraryWorks.compactMap { $0.toUnifiedWork() } ?? []
         let library = manifestLibrary.isEmpty ? Array(explored.prefix(6)) : manifestLibrary
 
+        var synced: [String: [String: Date]] = [:]
         let p5 = await measure("5-atualizar-biblioteca") {
-            await updateLibrary(library)
+            let result = await updateLibrary(library, synced: [:])
+            synced = result.synced
+            return result.workload
         }
         phases.append(p5)
 
@@ -197,7 +200,8 @@ struct NBRLiveBenchmark {
         phases.append(p6)
 
         let p7 = await measure("7-atualizar-biblioteca-de-novo") {
-            await updateLibrary(library)
+            let result = await updateLibrary(library, synced: synced)
+            return result.workload
         }
         phases.append(p7)
 
@@ -561,47 +565,58 @@ struct NBRLiveBenchmark {
         return ReadOutcome(chapter: chapter, workload: workload)
     }
 
-    /// Mesmo carregamento do `LibraryUpdater.fetch`: idioma preferido, sem outros idiomas, até 4 fontes.
-    private func updateLibrary(_ works: [UnifiedWork]) async -> NBRPhaseWorkload {
+    /// Usa a mesma busca da biblioteca e reaproveita as datas da primeira rodada na segunda.
+    private func updateLibrary(
+        _ works: [UnifiedWork],
+        synced: [String: [String: Date]]
+    ) async -> (workload: NBRPhaseWorkload, synced: [String: [String: Date]]) {
         let filter = self.filter
-        let stats = await withTaskGroup(of: (loaded: Int, failed: Int, chapters: Int).self) { group in
+        let preferredLanguage = "pt-BR"
+        let round = LibraryChapterRefresh.Round()
+        return await withTaskGroup(of: (String, WorkLoadState).self) { group in
             for work in works {
+                let request = LibraryChapterRefresh.Request(
+                    work: work,
+                    preferredLanguage: preferredLanguage,
+                    latestKnownUploads: synced[work.id] ?? [:]
+                )
                 group.addTask {
-                    let loader = WorkLoader(
-                        work: work,
-                        filter: filter,
-                        lookupOtherLanguages: false,
-                        preferredLanguage: "pt-BR",
-                        maxRefs: 4
-                    )
-                    await loader.load()
-                    return (
-                        loader.state.loadedSourceCount,
-                        loader.state.failures.count + loader.state.blockedRefs.count,
-                        loader.state.chapters.count
-                    )
+                    let state = await LibraryChapterRefresh.load(request, filter: filter, round: round)
+                    return (work.id, state)
                 }
             }
+
+            var updated = synced
             var loaded = 0
             var failed = 0
             var chapters = 0
-            for await item in group {
-                loaded += item.loaded
-                failed += item.failed
-                chapters += item.chapters
-            }
-            return (loaded, failed, chapters)
-        }
+            for await (id, state) in group {
+                loaded += state.loadedSourceCount
+                failed += state.failures.count
+                chapters += state.chapters.count
 
-        return NBRPhaseWorkload(
-            worksTarget: works.count,
-            worksCount: works.count,
-            workIds: works.map(\.id),
-            worksBySource: Self.countByPrimarySource(works),
-            sourcesLoaded: stats.0,
-            sourcesFailed: stats.1,
-            chaptersFound: stats.2
-        )
+                var latest = synced[id] ?? [:]
+                for chapter in state.chapters {
+                    guard let date = chapter.uploadDate,
+                          let language = chapter.language,
+                          LanguageCode.base(language) == LanguageCode.base(preferredLanguage) else { continue }
+                    let ref = "\(chapter.sourceId):\(chapter.mangaRemoteUrl)"
+                    latest[ref] = max(latest[ref] ?? .distantPast, date)
+                }
+                updated[id] = latest
+            }
+
+            let workload = NBRPhaseWorkload(
+                worksTarget: works.count,
+                worksCount: works.count,
+                workIds: works.map(\.id),
+                worksBySource: Self.countByPrimarySource(works),
+                sourcesLoaded: loaded,
+                sourcesFailed: failed,
+                chaptersFound: chapters
+            )
+            return (workload, updated)
+        }
     }
 
     // MARK: - Helpers de contagem

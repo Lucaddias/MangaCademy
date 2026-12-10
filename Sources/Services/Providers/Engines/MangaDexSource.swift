@@ -9,18 +9,20 @@ public final class MangaDexSource: LanguageScopedSource {
     public let baseUrl = "https://mangadex.org"
     public var imageReferer: String? { nil }
 
-    private let api = "https://api.mangadex.org"
+    private let api: String
     private let userAgent = "MangaCademy-iOS/1.0"
     private let pageSize = 24
     private let languageFilter: LanguageFilter
-    private let http = HTTPClient.shared
+    private let http: HTTPClient
 
-    public init(languageFilter: LanguageFilter = .all) {
+    public init(languageFilter: LanguageFilter = .all, api: String = "https://api.mangadex.org", http: HTTPClient = .shared) {
         self.languageFilter = languageFilter
+        self.api = api
+        self.http = http
     }
 
     public func scoped(to filter: LanguageFilter) -> MangaSource? {
-        MangaDexSource(languageFilter: filter)
+        MangaDexSource(languageFilter: filter, api: api, http: http)
     }
 
     private let contentRatings = ["safe", "suggestive"]
@@ -169,12 +171,18 @@ public final class MangaDexSource: LanguageScopedSource {
 
     // MARK: - Detalhes e capítulos (todos os idiomas)
 
-    public func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
-        let detailURL = url("/manga/\(remoteUrl)", [("includes[]", "author"), ("includes[]", "artist"), ("includes[]", "cover_art")])
+    private func mangaMetadata(remoteUrl: String, includes: [String] = []) async throws -> ([String: Any], [String: Any]) {
+        let path = "/manga/\(remoteUrl)"
+        let detailURL = includes.isEmpty ? api + path : url(path, includes.map { ("includes[]", $0) })
         guard let root = try await http.json(detailURL, userAgent: userAgent) as? [String: Any],
               let manga = root.dict("data"), let attrs = manga.dict("attributes") else {
             throw HTTPError.parse("os detalhes da obra")
         }
+        return (manga, attrs)
+    }
+
+    public func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
+        let (manga, attrs) = try await mangaMetadata(remoteUrl: remoteUrl, includes: ["author", "artist", "cover_art"])
         let relationships = manga.array("relationships")
         func names(_ type: String) -> String? {
             let list = relationships.filter { $0.string("type") == type }.compactMap { $0.dict("attributes")?.string("name") }
@@ -200,24 +208,61 @@ public final class MangaDexSource: LanguageScopedSource {
         return (detail, try await fetchChapters(mangaId: remoteUrl))
     }
 
-    private func fetchChapters(mangaId: String) async throws -> [SourceChapterItem] {
+    /// Atualização da biblioteca: verifica as tags sem carregar relações, depois consulta o feed
+    /// no idioma da obra. O feed completo de todos os idiomas pode chegar a vários MB por obra.
+    public var supportsRecentChapterList: Bool { true }
+
+    public func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]? {
+        let (_, attrs) = try await mangaMetadata(remoteUrl: remoteUrl)
+        guard !ContentFilter.isAdult(genres: genres(attrs)) else { return nil }
+        return try await fetchChapters(mangaId: remoteUrl, languages: Self.apiLanguages(languages), recentLimit: limit)
+    }
+
+    /// Códigos do MangaDex para os idiomas normalizados ("pt-BR" vira "pt-br" e "pt").
+    static func apiLanguages(_ languages: [String]) -> [String] {
+        var codes: [String] = []
+        for language in languages {
+            let lower = language.lowercased()
+            let base = LanguageCode.base(language).lowercased()
+            var variants = [lower, base]
+            if base == "pt" { variants.append("pt-br") }
+            if base == "es" { variants.append("es-la") }
+            for code in variants where !codes.contains(code) { codes.append(code) }
+        }
+        return codes
+    }
+
+    private func fetchChapters(mangaId: String, languages: [String] = [], recentLimit: Int? = nil) async throws -> [SourceChapterItem] {
         var chapters: [SourceChapterItem] = []
         var offset = 0
-        let limit = 500
+        let limit = recentLimit.map { min(max($0, 1), 500) } ?? 500
         while offset < 10_000 {
             var params: [(String, String)] = [
                 ("limit", "\(limit)"),
                 ("offset", "\(offset)"),
                 ("includes[]", "scanlation_group"),
-                ("order[volume]", "desc"),
-                ("order[chapter]", "desc"),
                 ("includeExternalUrl", "0"),
                 ("includeEmptyPages", "0"),
             ]
+            if recentLimit == nil {
+                params += [("order[volume]", "desc"), ("order[chapter]", "desc")]
+            } else {
+                // Um capítulo de número menor pode ter sido publicado depois dos outros.
+                params += [("order[publishAt]", "desc")]
+            }
             params += contentRatings.map { ("contentRating[]", $0) }
+            params += languages.map { ("translatedLanguage[]", $0) }
             let response = try await http.json(url("/manga/\(mangaId)/feed", params), userAgent: userAgent)
             let (data, total) = try Self.chapterFeedPage(response)
-            for ch in data {
+            func readingOrder(_ row: [String: Any]) -> (Double, Double) {
+                let attrs = row.dict("attributes") ?? [:]
+                return (
+                    attrs.string("volume").flatMap(Double.init) ?? -1,
+                    attrs.string("chapter").flatMap(Double.init) ?? -1
+                )
+            }
+            let ordered = recentLimit == nil ? data : data.sorted { readingOrder($0) > readingOrder($1) }
+            for ch in ordered {
                 guard let chapterId = ch.string("id"), let attrs = ch.dict("attributes") else { continue }
                 if attrs.string("externalUrl") != nil { continue }
                 let number = attrs.string("chapter")
@@ -242,7 +287,7 @@ public final class MangaDexSource: LanguageScopedSource {
                 ))
             }
             offset += limit
-            if data.isEmpty || offset >= total { break }
+            if recentLimit != nil || data.isEmpty || offset >= total { break }
         }
         return chapters
     }

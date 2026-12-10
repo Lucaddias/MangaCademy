@@ -10,14 +10,17 @@ public struct WorkLoadState: Sendable {
     public private(set) var failures: [String] = []
     /// Fontes que pediram verificação anti-bot (Cloudflare).
     public private(set) var blockedRefs: [WorkSourceRef] = []
+    /// Referências ("fonte:obra") que trouxeram só os capítulos mais recentes.
+    public private(set) var partialRefs: Set<String> = []
     private var details: [(language: String, detail: SourceMangaDetail)] = []
+    private var loadedRefs: Set<String> = []
 
     public init(work: UnifiedWork) {
         self.work = work
     }
 
-    /// Fontes que já responderam.
-    public var loadedSourceCount: Int { details.count }
+    /// Referências carregadas, pela página da obra ou pela lista de capítulos.
+    public var loadedSourceCount: Int { loadedRefs.count }
 
     public mutating func merge(ref: WorkSourceRef, altTitles: [String]) {
         work.merge(ref: ref, altTitles: altTitles)
@@ -29,10 +32,21 @@ public struct WorkLoadState: Sendable {
         chapters += normalized
         work.addLanguages(Array(Set(normalized.compactMap(\.language))).sorted())
         details.append((sourceLanguage, detail))
+        loadedRefs.insert(ref.id)
         if work.coverUrl == nil, let cover = detail.coverUrl {
             work.coverUrl = cover
             work.coverSourceId = ref.sourceId
         }
+    }
+
+    /// Só a lista de capítulos de uma fonte (atualização da biblioteca sem a página da obra).
+    /// `partial` = só os mais recentes: a ordem precisa ser alinhada aos capítulos já salvos.
+    public mutating func addChapters(ref: WorkSourceRef, sourceLanguage: String, chapters list: [SourceChapterItem], partial: Bool = false) {
+        let normalized = Self.normalize(list, ref: ref, sourceLanguage: sourceLanguage)
+        chapters += normalized
+        loadedRefs.insert(ref.id)
+        work.addLanguages(Array(Set(normalized.compactMap(\.language))).sorted())
+        if partial { partialRefs.insert(ref.id) }
     }
 
     public mutating func addFailure(_ message: String) {
@@ -195,7 +209,7 @@ public final class WorkLoader {
             return a.sourceName < b.sourceName
         }
         var refs = sorted
-        if let preferredLanguage {
+        if preferredLanguage != nil {
             let matching = sorted.filter { matchesPreferred($0) }
             if !matching.isEmpty { refs = matching }
         }
