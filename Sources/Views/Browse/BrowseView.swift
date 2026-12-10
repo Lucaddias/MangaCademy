@@ -261,7 +261,7 @@ public struct BrowseView: View {
                     .padding(.vertical, Theme.Space.xl)
             }
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { reload() }
+            .refreshable { HTTPClient.$cacheMode.withValue(.revalidate) { reload() } }
         }
     }
 

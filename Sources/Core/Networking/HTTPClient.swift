@@ -22,16 +22,48 @@ public final class HTTPClient {
 
     public static let browserUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    private let session: URLSession
+    /// Modo de cache da tarefa atual. Puxar para atualizar e a atualização manual rodam com
+    /// `.revalidate` (`HTTPClient.$cacheMode.withValue(.revalidate) { ... }`); tarefas filhas herdam.
+    @TaskLocal public static var cacheMode: HTTPCacheMode = .normal
 
-    public init() {
+    /// Por quanto tempo uma resposta GET é servida do cache sem perguntar ao servidor.
+    /// Catálogo/detalhes/capítulos mudam devagar; reabrir a obra ou a atualização logo depois
+    /// não precisam baixar tudo de novo. Serviços do app nunca usam a janela.
+    static func freshness(for category: NetworkCategory) -> TimeInterval {
+        switch category {
+        case .catalog: return 10 * 60
+        case .cover, .page, .download, .service: return 0
+        }
+    }
+
+    private let session: URLSession
+    private let responseCache: HTTPResponseCache
+
+    public convenience init() {
         let config = URLSessionConfiguration.default
+        // URLCache só do HTTPClient (não compartilhado com as imagens), para respostas
+        // que o próprio servidor declara cacheáveis. O resto fica no HTTPResponseCache.
+        let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("http-urlcache", isDirectory: true)
+        config.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 24 * 1024 * 1024, directory: directory)
+        self.init(configuration: config, responseCache: .shared)
+    }
+
+    init(configuration config: URLSessionConfiguration, responseCache: HTTPResponseCache) {
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 40
         config.httpMaximumConnectionsPerHost = 4
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
+        // Accept-Encoding (gzip, deflate, br) é posto e decodificado pelo próprio URLSession.
         session = URLSession(configuration: config)
+        self.responseCache = responseCache
+    }
+
+    /// Esquece todas as respostas guardadas (URLCache próprio + cache de validadores).
+    public func clearCache() {
+        session.configuration.urlCache?.removeAllCachedResponses()
+        responseCache.removeAll()
     }
 
     public func data(
@@ -51,21 +83,62 @@ public final class HTTPClient {
         for (key, value) in headers {
             req.setValue(value, forHTTPHeaderField: key)
         }
+
+        let window = Self.freshness(for: category)
+        let mode = Self.cacheMode
+        let cacheable = window > 0 && method.uppercased() == "GET" && body == nil
+        let cacheKey = cacheable ? HTTPResponseCache.key(for: req) : nil
+        let cached = cacheKey.flatMap { responseCache.entry(for: $0) }
+        if let cached, mode == .normal,
+           responseCache.now().timeIntervalSince(cached.validatedAt) < window {
+            var hit = NetworkUsageTotals()
+            hit.cacheHits = 1
+            NetworkUsageMeter.shared.record(hit, category: category, host: url.host)
+            return (cached.body, URL(string: cached.finalURL) ?? url)
+        }
+        if let cached, cached.hasValidators {
+            if let etag = cached.etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+            if let lastModified = cached.lastModified { req.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since") }
+        }
+        // Validadores nossos ou atualização forçada: o URLCache não pode responder no lugar do servidor.
+        if cached != nil || mode == .revalidate {
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+
         let (data, response) = try await session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category))
         let finalURL = response.url ?? url
+        if let http = response as? HTTPURLResponse, http.statusCode == 304, let cacheKey, cached?.hasValidators == true,
+           let revalidated = responseCache.markValidated(cacheKey) {
+            return (revalidated.body, URL(string: revalidated.finalURL) ?? finalURL)
+        }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             if http.statusCode == 403 || http.statusCode == 503 {
                 if http.value(forHTTPHeaderField: "cf-mitigated")?.localizedCaseInsensitiveContains("challenge") == true {
                     throw HTTPError.blocked
                 }
-                if let text = String(data: data.prefix(4096), encoding: .utf8),
-                   text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
+                if Self.looksLikeChallenge(data) {
                     throw HTTPError.blocked
                 }
             }
             throw HTTPError.badStatus(http.statusCode)
         }
+        if let cacheKey, let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty,
+           http.value(forHTTPHeaderField: "cf-mitigated") == nil, !Self.looksLikeChallenge(data) {
+            responseCache.store(HTTPResponseCache.Entry(
+                finalURL: finalURL.absoluteString,
+                body: data,
+                etag: http.value(forHTTPHeaderField: "ETag"),
+                lastModified: http.value(forHTTPHeaderField: "Last-Modified"),
+                validatedAt: responseCache.now()
+            ), for: cacheKey)
+        }
         return (data, finalURL)
+    }
+
+    /// Página de desafio do Cloudflare (às vezes vem até com 200): nunca vai para o cache.
+    static func looksLikeChallenge(_ data: Data) -> Bool {
+        guard let text = String(data: data.prefix(4096), encoding: .utf8) else { return false }
+        return text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform")
     }
 
     public func html(_ urlString: String, headers: [String: String] = [:]) async throws -> HTMLDocument {

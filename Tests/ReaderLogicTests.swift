@@ -52,6 +52,7 @@ struct ReaderLogicTests {
         let payload = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         ReaderFetchStubProtocol.configure(url: url, responses: [(200, payload)])
         URLProtocol.registerClass(ReaderFetchStubProtocol.self)
+        ImageSessionStub.install()
         defer {
             URLProtocol.unregisterClass(ReaderFetchStubProtocol.self)
             ImageDiskStore.shared.remove(url)
@@ -71,6 +72,7 @@ struct ReaderLogicTests {
         let payload = Data([1, 2, 3, 4])
         ReaderFetchStubProtocol.configure(url: url, responses: [(500, Data()), (200, payload)])
         URLProtocol.registerClass(ReaderFetchStubProtocol.self)
+        ImageSessionStub.install()
         defer {
             URLProtocol.unregisterClass(ReaderFetchStubProtocol.self)
             ImageDiskStore.shared.remove(url)
@@ -91,6 +93,7 @@ struct ReaderLogicTests {
         let payload = Data([9, 8, 7, 6])
         try payload.write(to: tempURL)
         URLProtocol.registerClass(ReaderFetchStubProtocol.self)
+        ImageSessionStub.install()
         defer {
             URLProtocol.unregisterClass(ReaderFetchStubProtocol.self)
             try? FileManager.default.removeItem(at: tempURL)
@@ -104,7 +107,7 @@ struct ReaderLogicTests {
     }
 }
 
-private final class ReaderFetchStubProtocol: URLProtocol, @unchecked Sendable {
+final class ReaderFetchStubProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var queues: [String: [(Int, Data)]] = [:]
     private static var counts: [String: Int] = [:]

@@ -10,6 +10,21 @@ import CoreGraphics
 public final class ImageDiskStore: @unchecked Sendable {
     public static let shared = ImageDiskStore()
 
+    /// Sessão das imagens (capas, páginas, downloads) sem URLCache: elas já têm disco próprio,
+    /// e passar pelo URLCache só gravava tudo duas vezes e expulsava o HTML de lá.
+    /// Testes trocam por uma sessão com o `URLProtocol` falso (`makeSession(protocols:)`).
+    nonisolated(unsafe) public static var session = makeSession()
+
+    static func makeSession(protocols: [AnyClass] = []) -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if !protocols.isEmpty {
+            config.protocolClasses = protocols + (config.protocolClasses ?? [])
+        }
+        return URLSession(configuration: config)
+    }
+
     public let directory: URL
     /// Teto do cache de capas: `trim()` apaga as usadas há mais tempo até ficar abaixo dele.
     public let coverLimit: Int64
@@ -136,7 +151,7 @@ public final class ImageDiskStore: @unchecked Sendable {
                 req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
                 // Muitos sites bloqueiam imagens sem o Referer do próprio domínio (anti-hotlink)
                 if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
-                guard let (data, response) = try? await URLSession.shared.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
+                guard let (data, response) = try? await Self.session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: registration == nil ? .cover : .page)) else { return nil }
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
                 guard !data.isEmpty else { return nil }
                 if let registration {

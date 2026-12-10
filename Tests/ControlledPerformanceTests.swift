@@ -4,7 +4,7 @@ import Testing
 import UIKit
 @testable import MihonReader
 
-private final class PageResponse: URLProtocol, @unchecked Sendable {
+final class PageResponse: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     static var requests = 0
     static var payload = Data()
@@ -36,6 +36,7 @@ struct ControlledPerformanceTests {
             PageResponse.requests = 0
         }
         URLProtocol.registerClass(PageResponse.self)
+        ImageSessionStub.install()
         defer { URLProtocol.unregisterClass(PageResponse.self) }
         for _ in 0..<3 {
             let url = "https://page-benchmark.invalid/" + UUID().uuidString

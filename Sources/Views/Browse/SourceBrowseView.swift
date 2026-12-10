@@ -55,7 +55,7 @@ struct SourceBrowseView: View {
             model.searchTextChanged()
         }
         .onChange(of: model.mode) { _, _ in reload() }
-        .refreshable { reload() }
+        .refreshable { HTTPClient.$cacheMode.withValue(.revalidate) { reload() } }
         .onAppear { diagnosticSearch.reappear() }
         .onDisappear { diagnosticSearch.leave() }
         .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
