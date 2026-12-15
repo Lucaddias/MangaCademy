@@ -672,8 +672,10 @@ public final class SourceRouter {
         let lang = definition.normalizedLanguage
         let engine = definition.engine
         switch engine.type {
+        #if NEXUS_INTEGRATION
         case "nexustoons":
             return NexusToonsSource(baseUrl: cleanBase)
+        #endif
         case "asurascans":
             return AsuraScansSource(baseUrl: cleanBase)
         case "mangadex":

@@ -1,3 +1,5 @@
+// Fora do binário enquanto NEXUS_INTEGRATION não estiver definido (build do TestFlight sem sincronização nem cifra própria).
+#if NEXUS_INTEGRATION
 import SwiftUI
 import AuthenticationServices
 
@@ -129,3 +131,4 @@ private enum OAuthSession {
         }
     }
 }
+#endif

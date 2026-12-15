@@ -1,3 +1,5 @@
+// Fora do binário enquanto NEXUS_INTEGRATION não estiver definido (build do TestFlight sem sincronização nem cifra própria).
+#if NEXUS_INTEGRATION
 import CryptoKit
 import Foundation
 import Testing
@@ -50,3 +52,4 @@ struct NexusConnectionTests {
         #expect(throws: NexusConnection.Failure.self) { try authorization.code(from: denied) }
     }
 }
+#endif

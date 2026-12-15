@@ -1,3 +1,5 @@
+// Fora do binário enquanto NEXUS_INTEGRATION não estiver definido (build do TestFlight sem sincronização nem cifra própria).
+#if NEXUS_INTEGRATION
 import Foundation
 
 /// NexusToons — fonte nativa com API própria e respostas cifradas (OrionCrypto).
@@ -160,3 +162,4 @@ public final class NexusToonsSource: MangaSource {
         }
     }
 }
+#endif

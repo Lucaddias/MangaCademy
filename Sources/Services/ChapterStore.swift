@@ -264,6 +264,7 @@ enum ChapterStore {
     }
 
     private static func syncRead(_ numbers: [Double], mangaId: String, mangaTitle: String? = nil, context: ModelContext) {
+        #if NEXUS_INTEGRATION
         let nexus = NexusConnection.shared
         guard !numbers.isEmpty, nexus.profile != nil else { return }
         let descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == mangaId })
@@ -272,6 +273,7 @@ enum ChapterStore {
         } else if let mangaTitle {
             nexus.chaptersRead(numbers, work: .init(title: mangaTitle))
         }
+        #endif
     }
 
     /// Lista salva de uma obra da biblioteca no idioma dela, sem repetição, do mais novo para o

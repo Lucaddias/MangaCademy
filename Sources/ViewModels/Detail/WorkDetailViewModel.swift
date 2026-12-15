@@ -285,10 +285,14 @@ final class WorkDetailViewModel {
             manga = newManga
         }
         let ask = LibraryActions.applyDefaultCategory(to: manga, categories: categories)
+        #if NEXUS_INTEGRATION
         if (try? context.save()) != nil, !wasFavorite {
             let titles = UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.title) + (detail?.altTitles ?? [])
             NexusConnection.shared.favorite(true, works: [.init(title: manga.title, alternativeTitles: titles)])
         }
+        #else
+        try? context.save()
+        #endif
         if !wasFavorite { syncingInitialFavorite = true }
         saveChapterList(of: manga, context: context)
         if UpdateSettings.shared.notify {

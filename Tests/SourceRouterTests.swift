@@ -133,7 +133,11 @@ struct SourceRouterTests {
 
     @Test func bundledCatalogLoadsAllSourcesAndResolvesLegacyIds() {
         let router = SourceRouter(defaults: isolatedDefaults())
+        #if NEXUS_INTEGRATION
         #expect(router.totalSourceCount == 434)
+        #else
+        #expect(router.totalSourceCount == 433)
+        #endif
         #expect(!router.definitions.contains { $0.isNsfw || $0.contentWarning == "NSFW" })
         #expect(router.definitions.contains { $0.contentWarning == "MIXED" })
         for adultId in ["comick", "ky-5815628626283130746", "ky-7576857265985588198", "ky-4647982373411241498", "ky-8123244641427878412"] {
@@ -142,7 +146,13 @@ struct SourceRouterTests {
         #expect(!SourceCatalogLoader.builtInNativeDefinitions.contains { $0.id == "comick" })
         #expect(router.resolveLegacySourceId("4972933717624256217", name: "ComicK") == nil)
 
-        for nativeId in ["nexustoons", "asurascans", "mangadex", "weebcentral"] {
+        #if NEXUS_INTEGRATION
+        let nativeIds = ["nexustoons", "asurascans", "mangadex", "weebcentral"]
+        #else
+        let nativeIds = ["asurascans", "mangadex", "weebcentral"]
+        #expect(router.getSource(id: "nexustoons") == nil)
+        #endif
+        for nativeId in nativeIds {
             #expect(router.getSource(id: nativeId) != nil, "\(nativeId) deve estar registrada")
             #expect(router.definition(for: nativeId)?.tier == .native)
         }
@@ -521,7 +531,7 @@ struct SourceRouterTests {
                 hasNextPage: false
             )
         }
-        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+        let router = SourceRouter(definitions: [definition(id: sourceId, name: "Mixed Test", contentWarning: "MIXED")],
                                   defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
         let vm = SourceBrowseViewModel(source: try #require(router.getSource(id: sourceId)))
         vm.loadMore()
@@ -550,7 +560,7 @@ struct SourceRouterTests {
             unclassified.isConfirmedNonAdult = false
             return SourceMangaPage(items: [unclassified], hasNextPage: true)
         }
-        let router = SourceRouter(definitions: [definition(id: sourceId, contentWarning: "MIXED")],
+        let router = SourceRouter(definitions: [definition(id: sourceId, name: "Mixed Test", contentWarning: "MIXED")],
                                   defaults: isolatedDefaults(), rawSourceFactory: { _, _ in stub })
         let feed = CatalogFeed(testSources: [try #require(router.getSource(id: sourceId))])
         var observedItems: [String] = []

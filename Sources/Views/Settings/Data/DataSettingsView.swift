@@ -7,7 +7,9 @@ struct DataSettingsView: View {
         Form {
             Section {
                 NavigationLink("Estatísticas") { StatsView() }
+                #if NEXUS_INTEGRATION
                 NavigationLink("Conta do catálogo") { CatalogConnectionSettingsView() }
+                #endif
                 NavigationLink("Backup e restauração") { BackupView() }
                 NavigationLink("Aparência e segurança") { SecurityAppearanceView() }
                 NavigationLink("Limpeza e avançado") { DataCleanupView() }

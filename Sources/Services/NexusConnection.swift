@@ -1,3 +1,5 @@
+// Fora do binário enquanto NEXUS_INTEGRATION não estiver definido (build do TestFlight sem sincronização nem cifra própria).
+#if NEXUS_INTEGRATION
 import CryptoKit
 import Foundation
 import Observation
@@ -289,3 +291,4 @@ final class NexusConnection {
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 }
+#endif

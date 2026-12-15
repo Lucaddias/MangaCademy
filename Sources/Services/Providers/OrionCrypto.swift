@@ -1,3 +1,5 @@
+// Fora do binário enquanto NEXUS_INTEGRATION não estiver definido (build do TestFlight sem sincronização nem cifra própria).
+#if NEXUS_INTEGRATION
 import Foundation
 import CryptoKit
 
@@ -73,3 +75,4 @@ public final class OrionCrypto {
         return Data(output)
     }
 }
+#endif

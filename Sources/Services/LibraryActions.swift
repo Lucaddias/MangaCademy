@@ -19,10 +19,14 @@ enum LibraryActions {
                 NotificationCenter.default.post(name: .downloadsChanged, object: nil)
             }
         }
+        #if NEXUS_INTEGRATION
         if (try? context.save()) != nil {
             let nexus = NexusConnection.shared
             nexus.favorite(false, works: removed.map(NexusConnection.Work.init))
         }
+        #else
+        try? context.save()
+        #endif
     }
 
     /// Categorias de uma obra recém-adicionada, segundo o ajuste "categoria padrão".
@@ -54,9 +58,13 @@ enum LibraryActions {
         manga.sourcesJSON = work.refsJSON
         // "Perguntar" não cabe num toque longo: fica sem categoria.
         _ = applyDefaultCategory(to: manga, categories: categories)
+        #if NEXUS_INTEGRATION
         if (try? context.save()) != nil, !wasFavorite {
             NexusConnection.shared.favorite(true, works: [.init(manga)])
         }
+        #else
+        try? context.save()
+        #endif
         // Momento natural para pedir o aviso de capítulos novos: a pessoa acabou de acompanhar
         // uma obra. Antes a permissão só era pedida ao tocar em "Atualizar".
         if UpdateSettings.shared.notify {

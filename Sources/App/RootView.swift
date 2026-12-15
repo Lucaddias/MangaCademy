@@ -119,7 +119,7 @@ public struct RootView: View {
             navigation.pendingMangaId = id
         }
         .task(id: favorites.count) { AppLinks.indexLibrary(favorites) }
-        .task { NexusConnection.shared.resumeSync() }
+        .task { NexusIntegration.resumeSync() }
         .task {
             if scenePhase == .active { await LibraryUpdater.shared.checkRecentOnOpen(context: modelContext) }
         }
@@ -127,7 +127,7 @@ public struct RootView: View {
             if phase == .active {
                 BackgroundTasks.catchUpIfNeeded(context: modelContext)
                 DownloadManager.shared.pump()
-                NexusConnection.shared.resumeSync()
+                NexusIntegration.resumeSync()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NetworkMonitor.changed).receive(on: RunLoop.main)) { _ in
@@ -135,7 +135,7 @@ public struct RootView: View {
             if scenePhase == .active {
                 Task { await LibraryUpdater.shared.checkRecentOnOpen(context: modelContext) }
             }
-            NexusConnection.shared.resumeSync()
+            NexusIntegration.resumeSync()
         }
         .alert(launchAlert?.title ?? "", isPresented: alertPresented, presenting: launchAlert) { alert in
             switch alert {
@@ -153,5 +153,14 @@ public struct RootView: View {
                 Text("Ajude a melhorar o MangaCademy compartilhando tempos de carregamento, uso de telas e botões e falhas. O envio é sem nome, conta ou histórico de leitura. Você pode mudar sua escolha em Ajustes.")
             }
         }
+    }
+}
+
+/// Sincronização com a conta Nexus só existe com NEXUS_INTEGRATION; sem ela, não faz nada.
+enum NexusIntegration {
+    @MainActor static func resumeSync() {
+        #if NEXUS_INTEGRATION
+        NexusConnection.shared.resumeSync()
+        #endif
     }
 }
