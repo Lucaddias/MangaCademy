@@ -130,24 +130,24 @@ struct OperationalDiagnosticsTests {
         #expect(harness.events.first?.durationMs == 23)
     }
 
-    @Test func coalescesNavigationAndBreaksItAcrossForegroundSessions() async throws {
+    @Test func coalescesNavigationAndBreaksItAcrossForegroundSessions() async {
         let harness = Harness()
         let diagnostics = harness.diagnostics
         let library = UUID()
         diagnostics.setEnabled(true)
         diagnostics.sceneActive(true)
         diagnostics.show("library", id: library)
-        try await Task.sleep(for: .milliseconds(320))
+        await diagnostics.awaitNavigationSettlement()
 
         let transient = UUID()
         diagnostics.show("work_detail", id: transient, parent: library)
         diagnostics.hide(id: transient)
         diagnostics.show("reader", id: UUID(), parent: library)
-        try await Task.sleep(for: .milliseconds(320))
+        await diagnostics.awaitNavigationSettlement()
         diagnostics.sceneActive(false)
         diagnostics.show("settings", id: UUID())
         diagnostics.sceneActive(true)
-        try await Task.sleep(for: .milliseconds(320))
+        await diagnostics.awaitNavigationSettlement()
 
         #expect(harness.events.filter { $0.kind == .transition } == [
             DiagnosticEvent(kind: .transition, screen: "library", name: "reader")

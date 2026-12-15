@@ -269,7 +269,7 @@ final class NexusConnection {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = json
         }
-        let (data, response) = try await http.data(for: request)
+        let (data, response) = try await http.data(for: request, delegate: NetworkUsageMeter.shared.delegate(for: .service))
         guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw Failure.http(http.statusCode) }
         return data

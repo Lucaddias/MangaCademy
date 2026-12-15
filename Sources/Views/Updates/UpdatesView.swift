@@ -65,7 +65,7 @@ struct UpdatesView: View {
                                 .foregroundStyle(Theme.caution)
                         }
                     }
-                    if items.isEmpty && model.hasLoadedFeed && !model.updater.isRunning {
+                    if items.isEmpty && model.hasLoadedFeed && !model.updater.isRunning && manualRefresh == nil {
                         ContentUnavailableView(
                             "Sem novidades para mostrar",
                             systemImage: "bell",
@@ -148,9 +148,14 @@ struct UpdatesView: View {
         OperationalDiagnostics.shared.activate("updates_request_refresh")
         let request = ManualRefresh.loading(UUID())
         manualRefresh = request
-        try? await Task.sleep(for: .milliseconds(500))
+        let previousRun = model.updater.lastRecentRun
+        await model.updater.update(categoryId: model.categoryFilter, context: modelContext, recent: .scheduled)
         guard manualRefresh == request else { return }
-        manualRefresh = Task.isCancelled ? nil : .upToDate
+        let upToDate = !Task.isCancelled
+            && model.updater.lastRecentRun != previousRun
+            && model.updater.lastRecentNewCount == 0
+            && model.updater.errors.isEmpty
+        manualRefresh = upToDate ? .upToDate : nil
     }
 
     private var emptyDescription: String {

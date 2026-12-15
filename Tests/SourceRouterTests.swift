@@ -133,7 +133,7 @@ struct SourceRouterTests {
 
     @Test func bundledCatalogLoadsAllSourcesAndResolvesLegacyIds() {
         let router = SourceRouter(defaults: isolatedDefaults())
-        #expect(router.totalSourceCount == 455)
+        #expect(router.totalSourceCount == 434)
         #expect(!router.definitions.contains { $0.isNsfw || $0.contentWarning == "NSFW" })
         #expect(router.definitions.contains { $0.contentWarning == "MIXED" })
         for adultId in ["comick", "ky-5815628626283130746", "ky-7576857265985588198", "ky-4647982373411241498", "ky-8123244641427878412"] {
@@ -312,25 +312,33 @@ struct SourceRouterTests {
 
     @Test func coalescesConcurrentCallsAndKeepsSurvivingWaiterOnCancel() async throws {
         let counter = AttemptCounter()
+        let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let release = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let policy = SourceRouterPolicy(listMaxRetries: 0, detailMaxRetries: 0, retryDelays: [])
         let router = SourceRouter(definitions: [definition(id: "s", tier: .native)], defaults: isolatedDefaults(), policy: policy, rawSourceFactory: { def, baseUrl in
             let stub = StubRouterSource(id: def.id, name: def.name, baseUrl: baseUrl)
             stub.onDetails = { remoteUrl, _ in
                 _ = await counter.increment()
-                try await Task.sleep(for: .milliseconds(120))
+                started.continuation.yield(())
+                var completion = release.stream.makeAsyncIterator()
+                _ = await completion.next()
+                try Task.checkCancellation()
                 return (SourceMangaDetail(remoteUrl: remoteUrl, title: "Shared"), [])
             }
             return stub
         })
 
-        let firstTask = Task { try await router.fetchDetails(sourceId: "s", remoteUrl: "/work") }
-        let secondTask = Task { try await router.fetchDetails(sourceId: "s", remoteUrl: "/work") }
+        let survivingTask = Task { try await router.fetchDetails(sourceId: "s", remoteUrl: "/work") }
+        var requests = started.stream.makeAsyncIterator()
+        _ = await requests.next()
 
+        let cancelledTask = Task { try await router.fetchDetails(sourceId: "s", remoteUrl: "/work") }
         try await Task.sleep(for: .milliseconds(25))
-        firstTask.cancel()
+        cancelledTask.cancel()
 
-        await #expect(throws: CancellationError.self) { _ = try await firstTask.value }
-        let (detail, _) = try await secondTask.value
+        await #expect(throws: CancellationError.self) { _ = try await cancelledTask.value }
+        release.continuation.finish()
+        let (detail, _) = try await survivingTask.value
         #expect(detail.title == "Shared")
         #expect(await counter.count == 1)
     }

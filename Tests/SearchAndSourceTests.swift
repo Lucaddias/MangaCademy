@@ -72,7 +72,9 @@ private final class SlowSearchSource: MangaSource, @unchecked Sendable {
     }
     func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
         await probe.started()
-        do { try await Task.sleep(nanoseconds: 200_000_000) }
+        // A consulta antiga fica em andamento até o teste trocar de termo e cancelar a tarefa.
+        let delay: Duration = remoteUrl.hasPrefix("antigo-") ? .seconds(60) : .milliseconds(200)
+        do { try await Task.sleep(for: delay) }
         catch { await probe.cancelled(); throw error }
         return SourceMangaDetail(remoteUrl: remoteUrl, title: remoteUrl)
     }
@@ -238,7 +240,7 @@ struct SearchMergeIntegrationTests {
         let safeItem = SourceMangaItem(sourceId: "\(prefix)-0", remoteUrl: "/safe", title: "Obra Segura", coverUrl: nil, genres: ["Action"], hasFullMetadata: true)
         let adultItem = SourceMangaItem(sourceId: "\(prefix)-1", remoteUrl: "/adult", title: "Obra +18", coverUrl: nil, genres: ["Adult", "Smut"], hasFullMetadata: true)
         let feed = CatalogFeed(testSources: [CachedResultSource(item: safeItem), CachedResultSource(item: adultItem)])
-        feed.reset(filter: .all, mode: .popular)
+        feed.reset(filter: .all, mode: .search("Obra"))
         for _ in 0..<200 {
             if feed.isExhausted && !feed.works.isEmpty && feed.blockedCount > 0 { break }
             try await Task.sleep(nanoseconds: 10_000_000)

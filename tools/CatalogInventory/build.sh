@@ -13,6 +13,7 @@ swiftc -O -swift-version 5 -o "$OUT/inventory" \
   Sources/Models/SourceModels.swift \
   Sources/Services/Providers/*.swift \
   Sources/Services/Providers/Engines/*.swift \
+  Sources/Core/Networking/NetworkUsage.swift \
   Sources/Core/Networking/HTTPClient.swift \
   Sources/Core/Settings/SourceSettings.swift \
   Sources/Core/Settings/Preferences.swift \

@@ -194,6 +194,10 @@ final class OperationalDiagnostics {
 
     func checkpoint() { drain() }
 
+    func awaitNavigationSettlement() async {
+        await transitionTask?.value
+    }
+
     private func resumeTop() {
         guard isEnabled, isActive, let index = screens.indices.last, screens[index].visit == nil else { return }
         screens[index].visit = Visit(screen: screens[index].name, started: now())

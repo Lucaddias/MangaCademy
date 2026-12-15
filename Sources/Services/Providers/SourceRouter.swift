@@ -236,6 +236,7 @@ actor SourceConcurrencyGate {
 
 actor InFlightCoalescer<Value: Sendable> {
     private struct Entry {
+        let id: UUID
         var waiters: [UUID: CheckedContinuation<Value, Error>]
         let task: Task<Value, Error>
     }
@@ -246,7 +247,7 @@ actor InFlightCoalescer<Value: Sendable> {
         try Task.checkCancellation()
         let waiterId = UUID()
 
-        return try await withTaskCancellationHandler {
+        let value = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Value, Error>) in
                 if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
@@ -259,7 +260,8 @@ actor InFlightCoalescer<Value: Sendable> {
                     let task = Task.detached {
                         try await operation()
                     }
-                    active[key] = Entry(waiters: [waiterId: continuation], task: task)
+                    let entryId = UUID()
+                    active[key] = Entry(id: entryId, waiters: [waiterId: continuation], task: task)
                     Task.detached { [weak self] in
                         let result: Result<Value, Error>
                         do {
@@ -267,13 +269,15 @@ actor InFlightCoalescer<Value: Sendable> {
                         } catch {
                             result = .failure(error)
                         }
-                        await self?.finish(key: key, result: result)
+                        await self?.finish(key: key, entryId: entryId, result: result)
                     }
                 }
             }
         } onCancel: {
             Task { await self.cancelWaiter(key: key, waiterId: waiterId) }
         }
+        try Task.checkCancellation()
+        return value
     }
 
     private func cancelWaiter(key: String, waiterId: UUID) {
@@ -290,8 +294,9 @@ actor InFlightCoalescer<Value: Sendable> {
         continuation.resume(throwing: CancellationError())
     }
 
-    private func finish(key: String, result: Result<Value, Error>) {
-        guard let entry = active.removeValue(forKey: key) else { return }
+    private func finish(key: String, entryId: UUID, result: Result<Value, Error>) {
+        guard let entry = active[key], entry.id == entryId else { return }
+        active.removeValue(forKey: key)
         for continuation in entry.waiters.values {
             continuation.resume(with: result)
         }

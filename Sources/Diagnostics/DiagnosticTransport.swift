@@ -128,7 +128,7 @@ actor DiagnosticTransport {
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONEncoder().encode(batch)
-                let (_, response) = try await session.data(for: request)
+                let (_, response) = try await session.data(for: request, delegate: NetworkUsageMeter.shared.delegate(for: .service))
                 guard self.generation == generation, !Task.isCancelled else { return }
                 guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
                 guard (200..<300).contains(status) || [400, 413, 422].contains(status) else {
