@@ -41,6 +41,7 @@ struct SourceBrowseView: View {
         }
         .navigationTitle(source.name)
         .navigationBarTitleDisplayMode(.inline)
+        .hidesTabBar()
         .searchable(text: $model.searchText, prompt: "Buscar em \(source.name)")
         .onSubmit(of: .search) {
             OperationalDiagnostics.shared.activate("source_submit_search")
@@ -71,7 +72,10 @@ struct SourceBrowseView: View {
         }
         .sheet(isPresented: $showWeb) {
             if let url = URL(string: source.baseUrl) {
-                SourceWebView(title: source.name, url: url) { if model.error != nil { reload() } }
+                SourceWebView(title: source.name, url: url) {
+                    SourceRouter.shared.resetHealth(for: source.id)
+                    if model.error != nil { reload() }
+                }
             }
         }
         .task {
@@ -115,6 +119,7 @@ struct SourceBrowseView: View {
                 }
                 Button("Tentar novamente") {
                     OperationalDiagnostics.shared.activate("source_retry")
+                    SourceRouter.shared.resetHealth(for: model.source.id)
                     reload()
                 }
                 .diagnosticControl("source_retry")

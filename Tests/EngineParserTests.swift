@@ -14,11 +14,33 @@ struct EngineParserTests {
         HTMLDocument(html: text, url: URL(string: base))!
     }
 
-    private func config(_ type: String) -> KeiyoushiEngineConfig {
-        KeiyoushiEngineConfig(type: type)
+    private func config(_ type: String) -> SourceEngineConfig {
+        SourceEngineConfig(type: type)
     }
 
     // MARK: - Temas
+
+    @Test(arguments: [
+        ("<span class='adult'></span>", true),
+        ("<span class='nsfw'></span>", true),
+        ("<span class='limit'>18+</span>", true),
+        ("<span class='limit'>12+</span>", false),
+        ("<span>18+</span>", false)
+    ])
+    func mangaThemesiaReadsAdultMarkers(marker: String, isAdult: Bool) throws {
+        let source = MangaThemesiaSource(
+            id: "themesia", name: "Themesia", language: "en",
+            baseUrl: "https://example.com", config: config("mangathemesia")
+        )
+        let page = source.parseList(html("""
+        <div class="listupd"><div class="bs"><div class="bsx">
+          <a href="/manga/title" title="Obra"></a>
+          \(marker)
+        </div></div></div>
+        """))
+        let item = try #require(page.items.first)
+        #expect(item.genres.contains("18+") == isAdult)
+    }
 
     @Test func yiiMangaListAndDates() {
         let source = YiiMangaSource(id: "y", name: "Y", language: "en", baseUrl: "https://example.com", config: config("yiimanga"))

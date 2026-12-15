@@ -101,14 +101,11 @@ struct ChapterStoreTests {
         #expect(!LocalIdentitySafety.canMerge([first.id, second.id], context: context))
     }
 
-    @Test func historyAndTrackingPreventIdentityMerge() {
+    @Test func historyPreventsIdentityMerge() {
         let history = HistoryEntry(mangaId: "b:/2", chapterId: "history", mangaTitle: "Obra", chapterName: "Cap. 1", coverUrl: nil)
-        let tracking = TrackRecord(mangaId: "c:/3", trackerId: "tracker", remoteId: "remote", title: "Obra")
         context.insert(history)
-        context.insert(tracking)
         try? context.save()
         #expect(!LocalIdentitySafety.canMerge(["a:/1", "b:/2"], context: context))
-        #expect(!LocalIdentitySafety.canMerge(["a:/1", "c:/3"], context: context))
     }
 
     @Test func downloadedFilesPreventIdentityMerge() throws {

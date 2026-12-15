@@ -5,3 +5,5 @@ DerivedData/
 xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 __pycache__/
+tools/CatalogInventory/.build/
+tools/CatalogInventory/out/

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Catálogo infinito: consulta todas as fontes Keiyoushi do filtro de idioma em rodízio,
+/// Catálogo infinito: consulta todas as fontes do catálogo próprio do filtro de idioma em rodízio,
 /// página por página, unificando as obras repetidas à medida que os resultados chegam.
 /// Só termina quando todas as fontes não têm mais páginas.
 ///
@@ -9,8 +9,7 @@ import Observation
 /// quando a listagem não traz) e a impressão digital da capa. Assim a mesma obra com título
 /// traduzido entra unificada desde o início, e obras com tag adulta são escondidas.
 ///
-/// Em "Recentes" a ordem é a do capítulo mais novo entre todas as fontes: a primeira página de
-/// cada fonte é pedida logo de início e as listas são juntadas por data (`LatestMerge`).
+/// Recentes junta as fontes por data do capítulo. Populares usa o ranking de uma fonte por vez.
 @MainActor
 @Observable
 public final class CatalogFeed {
@@ -31,6 +30,8 @@ public final class CatalogFeed {
     public private(set) var inFlight = 0
     public private(set) var totalSources = 0
     public private(set) var finishedSources = 0
+    /// Fontes cuja primeira página já recebeu uma resposta ou falhou.
+    public private(set) var checkedSources = 0
     public private(set) var failedSources = 0
     public private(set) var respondingSources = 0
     /// Obras aguardando verificação (duplicatas/tags) antes de aparecer.
@@ -47,6 +48,8 @@ public final class CatalogFeed {
     public private(set) var availableTags = GenreTags.counts([], includeAllGenres: true)
     /// Obras carregadas antes do filtro de tags.
     public private(set) var loadedCount = 0
+    public private(set) var isRefreshing = false
+    public private(set) var popularSourceName: String?
 
     public var isLoading: Bool { inFlight > 0 || verifyingCount > 0 }
     /// Diagnóstico: motivo de cada fusão sem título idêntico, por referência.
@@ -61,6 +64,7 @@ public final class CatalogFeed {
         var seen = Set<String>()
         var failures = 0
         var produced = 0
+        var consecutiveEmptyPages = 0
 
         init(source: MangaSource) { self.source = source }
     }
@@ -81,8 +85,8 @@ public final class CatalogFeed {
     private var publishTask: Task<Void, Never>?
     private let injectedSources: [MangaSource]?
     private var targetCount = 0
-    private var includeNsfw = false
-    private var blockAdult = true
+    private var popularPositions: [String: Int] = [:]
+    private var preservesPopularOrder = false
 
     // MARK: Recentes
 
@@ -112,6 +116,7 @@ public final class CatalogFeed {
     private let prefetchDistance = 15
     private let maxConcurrent = 8
     private let maxConcurrentLatest = 12
+    private let initialRecentPreview = 12
     private let maxEnrich = 16
     private let maxEnrichPerSource = 4
     /// Novas páginas só são pedidas enquanto a fila de enriquecimento estiver abaixo deste valor.
@@ -124,8 +129,17 @@ public final class CatalogFeed {
     /// Permite exercitar o agendamento com fontes controladas em testes.
     init(testSources: [MangaSource]) { injectedSources = testSources }
 
-    /// Reinicia o feed (troca de filtro, modo, busca, fonte ou do filtro de conteúdo adulto).
-    public func reset(filter: LanguageFilter, mode: Mode, includeNsfw: Bool, sourceId: String? = nil) {
+    /// Reinicia o feed (troca de filtro, modo, busca ou fonte).
+    public func reset(filter: LanguageFilter, mode: Mode, sourceId: String? = nil) {
+        reset(filter: filter, mode: mode, sourceId: sourceId, keepingResults: false)
+    }
+
+    public func refresh() {
+        guard !isRefreshing else { return }
+        reset(filter: filter, mode: mode, sourceId: sourceId, keepingResults: !works.isEmpty)
+    }
+
+    private func reset(filter: LanguageFilter, mode: Mode, sourceId: String?, keepingResults: Bool) {
         pageTasks.values.forEach { $0.cancel() }
         pageTasks.removeAll()
         enrichmentTasks.values.forEach { $0.cancel() }
@@ -136,13 +150,15 @@ public final class CatalogFeed {
         self.filter = filter
         self.sourceId = sourceId
         self.mode = mode
-        self.includeNsfw = includeNsfw
-        blockAdult = Preferences.blockAdultTags
         merger = WorkMerger(canMergeIdentities: canMergeIdentities)
-        works = []
+        if !keepingResults { works = [] }
+        isRefreshing = keepingResults
+        preservesPopularOrder = keepingResults && mode == .popular
+        popularPositions = [:]
         isExhausted = false
         inFlight = 0
         finishedSources = 0
+        checkedSources = 0
         failedSources = 0
         respondingSources = 0
         verifyingCount = 0
@@ -159,17 +175,28 @@ public final class CatalogFeed {
         idleLatest = [:]
         latestSortDate = [:]
         oldestShown = nil
-        availableTags = GenreTags.counts([], includeAllGenres: true)
-        loadedCount = 0
+        if !keepingResults {
+            availableTags = GenreTags.counts([], includeAllGenres: true)
+            loadedCount = 0
+        }
         matchingCount = 0
 
-        var sources = injectedSources ?? SourceHealth.prioritized(SourceManager.shared.catalogSources(for: filter, includeNsfw: includeNsfw))
-        if let sourceId { sources = sources.filter { $0.id == sourceId } }
+        var sources = injectedSources ?? SourceRouter.shared.catalogSources(for: filter)
+        if let sourceId {
+            sources = sources.filter { $0.id == sourceId }
+        } else if mode == .popular {
+            let preferred = ["mangadex", "nexustoons", "asurascans"]
+            let rankingSource = preferred.lazy.compactMap { id in sources.first { $0.id == id } }.first
+                ?? sources.min { $0.id < $1.id }
+            sources = rankingSource.map { [$0] } ?? []
+        }
+        popularSourceName = mode == .popular ? sources.first?.name : nil
         sourcesById = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         queue = sources.map(Cursor.init)
         queueHead = 0
         totalSources = queue.count
         pump()
+        if isExhausted { isRefreshing = false }
     }
 
     /// Chamado quando uma obra aparece na tela; pede mais páginas perto do fim da lista.
@@ -197,7 +224,7 @@ public final class CatalogFeed {
     }
 
     public func retry() {
-        reset(filter: filter, mode: mode, includeNsfw: includeNsfw, sourceId: sourceId)
+        reset(filter: filter, mode: mode, sourceId: sourceId)
     }
 
     // MARK: - Motor
@@ -207,7 +234,7 @@ public final class CatalogFeed {
     /// Obras que já aparecem (ou vão aparecer na próxima publicação).
     /// Com tags escolhidas, só as que têm as tags (contadas na última publicação).
     private var visibleCount: Int {
-        tagFilter.isEmpty ? merger.works.count - (blockAdult ? merger.adultCount : 0) : matchingCount
+        tagFilter.isEmpty ? merger.works.count - merger.adultCount : matchingCount
     }
     private var matchingCount = 0
 
@@ -267,7 +294,9 @@ public final class CatalogFeed {
         while true {
             let next: LatestMerge.Entry?
             if needsMore {
-                next = latestMerge.popSafe()
+                // Publica uma primeira leva enquanto as fronteiras das fontes lentas avançam.
+                let preview = visibleCount + unverifiedCount < initialRecentPreview
+                next = latestMerge.popSafe() ?? (preview ? latestMerge.popProvisionalDated() : nil)
             } else if let oldestShown {
                 next = latestMerge.popSafe(newerThan: oldestShown)
             } else {
@@ -319,10 +348,16 @@ public final class CatalogFeed {
     private func finish(_ cursor: Cursor, page: Int, result: Result<SourceMangaPage, Error>, generation gen: Int) {
         guard gen == generation else { return }
         inFlight -= 1
+        if page == 1 { checkedSources += 1 }
 
         var keepGoing = false
         switch result {
         case .success(let pageResult):
+            if mode == .popular {
+                for item in pageResult.items where popularPositions[item.id] == nil {
+                    popularPositions[item.id] = popularPositions.count
+                }
+            }
             let fresh = pageResult.items.filter { cursor.seen.insert($0.id).inserted }
             if page == 1 && !fresh.isEmpty { respondingSources += 1 }
             if !fresh.isEmpty {
@@ -333,10 +368,12 @@ public final class CatalogFeed {
                         ingest(item, source: cursor.source)
                     }
                 }
-                SourceHealth.recordSuccess(cursor.source.id)
             }
-            // Página sem itens novos = a fonte repetiu a última página: acabou
-            keepGoing = pageResult.hasNextPage && !fresh.isEmpty
+            // O filtro da fonte pode esvaziar uma página antes de uma página válida.
+            // Uma resposta não vazia com IDs repetidos continua encerrando a fonte.
+            cursor.consecutiveEmptyPages = pageResult.items.isEmpty ? cursor.consecutiveEmptyPages + 1 : 0
+            keepGoing = pageResult.hasNextPage && (!fresh.isEmpty
+                || (pageResult.items.isEmpty && cursor.consecutiveEmptyPages <= 3))
             cursor.nextPage = page + 1
             if mode == .latest {
                 if !fresh.isEmpty { onLatestPage?(fresh) }
@@ -344,7 +381,6 @@ public final class CatalogFeed {
             }
         case .failure:
             cursor.failures += 1
-            SourceHealth.recordFailure(cursor.source.id)
             // Uma nova tentativa para falhas no meio da paginação; na primeira página desiste logo
             keepGoing = page > 1 && cursor.failures < 2
             if !keepGoing { failedSources += 1 }
@@ -374,9 +410,9 @@ public final class CatalogFeed {
 
     // MARK: - Verificação antes de mostrar
 
-    private func ingest(_ item: SourceMangaItem, source: MangaSource) {
+    private func ingest(_ original: SourceMangaItem, source: MangaSource) {
+        var item = original
         guard !merger.contains(refId: item.id) else { return }
-        let adultSource = SourceManager.shared.isNsfw(source.id)
         // Já verificada antes (cache de 14 dias)
         if let cached = MetadataCache.shared.entry(for: item.id) {
             var enriched = item
@@ -386,8 +422,11 @@ public final class CatalogFeed {
             enriched.hasFullMetadata = true
             if enriched.coverUrl == nil { enriched.coverUrl = cached.coverUrl }
             let hash = cached.coverUrl == enriched.coverUrl ? cached.hash : nil
-            merger.add(enriched, sourceName: source.name, coverHash: hash, adultSource: adultSource)
-            return
+            if mode == .popular || hash != nil || enriched.coverUrl.map(CoverFingerprint.looksLikePlaceholder) != false {
+                merger.add(enriched, sourceName: source.name, coverHash: hash, adultSource: false)
+                return
+            }
+            item = enriched
         }
         let key = TitleKey.normalize(item.title)
         let rank: Int
@@ -436,9 +475,12 @@ public final class CatalogFeed {
         if needsMetadata { enrichBySource[entry.source.id, default: 0] += 1 }
         let gen = generation
         let timeout = metadataTimeout
+        let compareCovers = mode != .popular
         let taskId = UUID()
         enrichmentTasks[taskId] = Task {
-            let result = await Self.enrich(entry.item, source: entry.source, fetchMetadata: needsMetadata, timeout: timeout)
+            let result = await Self.enrich(
+                entry.item, source: entry.source, fetchMetadata: needsMetadata, compareCovers: compareCovers, timeout: timeout
+            )
             self.enrichmentTasks[taskId] = nil
             guard !Task.isCancelled else { return }
             self.finishEnrichment(entry, needsMetadata: needsMetadata, result: result, generation: gen)
@@ -452,10 +494,12 @@ public final class CatalogFeed {
     }
 
     /// Busca o que falta da obra (fora da thread principal).
-    nonisolated private static func enrich(_ item: SourceMangaItem, source: MangaSource, fetchMetadata: Bool, timeout: Double) async -> Enrichment {
+    nonisolated private static func enrich(
+        _ item: SourceMangaItem, source: MangaSource, fetchMetadata: Bool, compareCovers: Bool, timeout: Double
+    ) async -> Enrichment {
         guard !Task.isCancelled else { return Enrichment(item: item, coverHash: nil, complete: false) }
         let referer = source.imageReferer
-        async let listingHash = CoverFingerprint.hash(urlString: item.coverUrl, referer: referer)
+        async let listingHash = compareCovers ? CoverFingerprint.hash(urlString: item.coverUrl, referer: referer) : nil
         var detail: SourceMangaDetail?
         if fetchMetadata {
             detail = await withTimeout(timeout) { try await source.fetchMetadata(remoteUrl: item.remoteUrl) }
@@ -467,9 +511,9 @@ public final class CatalogFeed {
             enriched.hasFullMetadata = true
         }
         var hash = await listingHash
-        if !Task.isCancelled, hash == nil, item.coverUrl == nil, let cover = detail?.coverUrl {
+        if !Task.isCancelled, item.coverUrl == nil, let cover = detail?.coverUrl {
             enriched.coverUrl = cover
-            hash = await CoverFingerprint.hash(urlString: cover, referer: referer)
+            if compareCovers { hash = await CoverFingerprint.hash(urlString: cover, referer: referer) }
         }
         return Enrichment(item: enriched, coverHash: hash, complete: !fetchMetadata || detail != nil)
     }
@@ -489,7 +533,7 @@ public final class CatalogFeed {
                 coverHash: result.coverHash
             )
         }
-        merger.add(item, sourceName: entry.source.name, coverHash: result.coverHash, adultSource: SourceManager.shared.isNsfw(entry.source.id))
+        merger.add(item, sourceName: entry.source.name, coverHash: result.coverHash, adultSource: false)
 
         // Libera quem esperava pelo mesmo título: agora entra direto na obra verificada
         if !entry.key.isEmpty {
@@ -522,29 +566,48 @@ public final class CatalogFeed {
     }
 
     private func publish() {
-        var list = merger.works
-        // O ajuste pode mudar com o feed aberto: sem "Mostrar fontes +18", nada que só exista nelas aparece
-        if !Preferences.showNsfwSources {
-            list = list.filter { !$0.onlyAdultSources }
-        }
-        if blockAdult {
-            if merger.adultCount > 0 { list = list.filter { !$0.isAdult } }
-            blockedCount = merger.adultCount
-        } else {
-            blockedCount = 0
-        }
-        loadedCount = list.count
-        availableTags = GenreTags.counts(list.map(\.genres), includeAllGenres: true)
+        var list = merger.works.filter { !$0.isAdult }
+        blockedCount = merger.adultCount
+        verifyingCount = unverifiedCount
+        let allVisible = list
         if !tagFilter.isEmpty {
             list = list.filter { GenreTags.matches($0.genres, all: tagFilter) }
         }
         matchingCount = list.count
+        let blockedRefs = blockedCount == 0 ? [] : Set(merger.works.filter(\.isAdult).flatMap { $0.refs.map(\.id) })
+        let ready = list.count >= PopularCatalogOrder.firstWorks || !isLoading
+        let stableWorks = (isRefreshing || preservesPopularOrder) ? works.filter { work in
+            work.refs.allSatisfy { !blockedRefs.contains($0.id) } && GenreTags.matches(work.genres, all: tagFilter)
+        } : []
         switch mode {
-        case .latest: works = sortedByLatest(list)
-        case .search(let query): works = Self.sortedSearchResults(list, query: query)
-        case .popular: works = list
+        case .latest, .search:
+            if isRefreshing && (!ready || list.isEmpty) {
+                works = stableWorks
+            } else if case .search(let query) = mode {
+                works = Self.sortedSearchResults(list, query: query)
+            } else {
+                works = sortedByLatest(list)
+            }
+        case .popular:
+            let ranked = PopularCatalogOrder.ranked(list, positions: popularPositions)
+            if isRefreshing && !ready {
+                works = stableWorks
+            } else if preservesPopularOrder {
+                works = PopularCatalogOrder.reconcile(
+                    displayed: stableWorks, ranked: ranked, blockedRefs: blockedRefs,
+                    replacements: isRefreshing && ready ? 2 : 0
+                )
+            } else {
+                works = ranked
+            }
         }
-        verifyingCount = unverifiedCount
+        if ready { isRefreshing = false }
+        let freshRefs = Set(allVisible.flatMap { $0.refs.map(\.id) })
+        let catalog = allVisible + stableWorks.filter { $0.refs.allSatisfy { !freshRefs.contains($0.id) } }
+        loadedCount = max(allVisible.count, works.count)
+        if !catalog.isEmpty || works.isEmpty {
+            availableTags = GenreTags.counts(catalog.map(\.genres), includeAllGenres: true)
+        }
     }
 
     /// Correspondências no título exibido vêm antes dos títulos alternativos;
@@ -597,40 +660,5 @@ func withTimeout<T>(_ seconds: Double, _ operation: @escaping () async throws ->
         let first = await group.next() ?? nil
         group.cancelAll()
         return first
-    }
-}
-
-/// Memória simples de quais fontes estão falhando (fora do ar, Cloudflare...), para consultá-las por último.
-public enum SourceHealth {
-    private static let key = "source_health_failures"
-    private static let window: TimeInterval = 12 * 3600
-
-    private static var failures: [String: Double] {
-        get { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-
-    public static func recordFailure(_ sourceId: String) {
-        var f = failures
-        f[sourceId] = Date().timeIntervalSince1970
-        failures = f
-    }
-
-    public static func recordSuccess(_ sourceId: String) {
-        var f = failures
-        guard f[sourceId] != nil else { return }
-        f[sourceId] = nil
-        failures = f
-    }
-
-    /// Mantém a ordem original, mas move para o fim as fontes que falharam nas últimas horas.
-    public static func prioritized(_ sources: [MangaSource]) -> [MangaSource] {
-        let now = Date().timeIntervalSince1970
-        let f = failures
-        let isFailing: (MangaSource) -> Bool = { source in
-            guard let at = f[source.id] else { return false }
-            return now - at < window
-        }
-        return sources.filter { !isFailing($0) } + sources.filter(isFailing)
     }
 }

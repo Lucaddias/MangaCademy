@@ -389,7 +389,7 @@ final class LibraryUpdater {
                    !snapshot.work.refs.contains(where: { $0.id == snapshot.id }) {
                     snapshot.work.refs.append(WorkSourceRef(
                         sourceId: manga.sourceId,
-                        sourceName: SourceManager.shared.sourceName(id: manga.sourceId),
+                        sourceName: SourceRouter.shared.sourceName(id: manga.sourceId),
                         remoteUrl: manga.remoteUrl,
                         title: manga.title,
                         coverUrl: manga.coverUrl,
@@ -555,12 +555,14 @@ final class LibraryUpdater {
         refreshMetadata: Bool,
         filter: LanguageFilter
     ) throws -> [SourceChapterItem] {
+        if state.isAdult { return [] }
         guard !state.chapters.isEmpty else {
             throw UpdateFailure(message: state.failures.first ?? "Nenhum capítulo encontrado")
         }
         var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == mangaId && $0.isFavorite })
         descriptor.fetchLimit = 1
         guard let manga = try context.fetch(descriptor).first else { return [] }
+        if ContentFilter.isAdult(genres: manga.genres) { return [] }
 
         let excluded = Set(manga.excludedScanlators)
         let visible = state.chapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }

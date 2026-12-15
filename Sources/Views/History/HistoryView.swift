@@ -84,7 +84,7 @@ public struct HistoryView: View {
                 }
             }
             .themedList()
-            .navigationTitle("Histórico")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $detailWork) { work in
                 MangaDetailView(work: work)
             }
@@ -92,6 +92,7 @@ public struct HistoryView: View {
                 HistoryReaderLauncher(entry: entry, opening: readerOpening, onOpenWork: { openWork(entry) })
             }
             .toolbar {
+                PrimaryNavigationTitle(title: "Histórico")
                 if !historyEntries.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {

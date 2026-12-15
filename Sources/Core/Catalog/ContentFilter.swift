@@ -19,6 +19,12 @@ public enum ContentFilter {
         "sexo", "sex", "sexo a tres", "sexo oral", "sex toys",
         // Classificação que o app anexa às obras do NamiComi
         "content rating: mature", "content rating: erotica", "content rating: pornographic",
+        // Selos e sinônimos adicionais (+18 permanente)
+        "pornhwa", "doujinshi 18+", "explicit", "explicito", "conteudo explicito", "contenido explicito",
+        "nudity", "nudez", "desnudez", "uncensored", "sem censura", "sin censura",
+        "hentai / adult", "adult / mature", "r-19", "18 anos", "maiores de 18",
+        "solo adultos", "apenas adultos", "para adultos", "only adults", "proibido para menores",
+        "eroge", "r-18g", "r18g", "x-rated", "nc-17", "nc17", "xxx",
     ]
 
     /// "Manhwa 18+", "Adulto (+18)", "R-18": a marca de idade dentro de uma tag maior.
@@ -46,9 +52,9 @@ public enum ContentFilter {
         genres.contains(where: isAdultTag)
     }
 
-    /// Deve esconder a obra com estas tags, segundo o ajuste atual?
+    /// Deve esconder a obra com estas tags (+18 sempre bloqueado).
     public static func shouldBlock(genres: [String]) -> Bool {
-        Preferences.blockAdultTags && isAdult(genres: genres)
+        isAdult(genres: genres)
     }
 
     /// A fonte parece só de conteúdo adulto pelo nome (ex.: "Manhwa18TX")?

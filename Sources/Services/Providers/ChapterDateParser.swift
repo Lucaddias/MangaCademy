@@ -2,7 +2,7 @@ import Foundation
 
 /// Datas de capítulo como os sites mostram: relativas ("há 2 horas", "2 hours ago", "hace 3 días",
 /// "ontem") ou absolutas em vários formatos ("outubro 6, 2026", "06/10/2026", "2026-10-06").
-/// Port do `parseChapterDate` do tema Madara do Keiyoushi, com formatos extras para os outros temas.
+/// Parser de datas de capítulo compatível com Madara e demais temas suportados.
 public enum ChapterDateParser {
     /// Retorna nil quando o texto não é uma data reconhecível (ou fica no futuro).
     public static func parse(_ text: String?, language: String = "en", now: Date = Date()) -> Date? {

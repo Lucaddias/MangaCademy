@@ -39,7 +39,7 @@ public struct MangaGridItem: View {
 
     /// Atalho para obras unificadas do catálogo.
     public init(work: UnifiedWork, filter: LanguageFilter, unreadCount: Int? = nil) {
-        let referer: (String) -> String? = { SourceManager.shared.getSource(id: $0)?.imageReferer }
+        let referer: (String) -> String? = { SourceRouter.shared.getSource(id: $0)?.imageReferer }
         self.init(
             title: work.title,
             coverUrl: work.coverUrl,

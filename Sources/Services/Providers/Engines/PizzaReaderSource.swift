@@ -28,7 +28,10 @@ public final class PizzaReaderSource: ThemeSource, MangaSource {
         guard let root = try await http.json(url) as? [String: Any] else { return [] }
         return root.array("comics").compactMap { comic in
             guard let path = comic.string("url"), let title = comic.string("title")?.nilIfEmpty else { return nil }
+            let genres = Self.extractGenres(from: comic)
+            guard !ContentFilter.isAdult(genres: genres) else { return nil }
             var result = item(remoteUrl: path, title: title, cover: comic.string("thumbnail"))
+            result.genres = genres
             if let last = comic.dict("last_chapter") {
                 result.latestChapterName = last.int("chapter").map { "Cap. \($0)" } ?? last.string("full_title")
                 result.latestChapterDate = last.string("published_on").flatMap(DateParsing.iso)
@@ -47,7 +50,7 @@ public final class PizzaReaderSource: ThemeSource, MangaSource {
             author: comic.string("author")?.nilIfEmpty,
             artist: comic.string("artist")?.nilIfEmpty,
             description: comic.string("description")?.nilIfEmpty,
-            genres: comic.array("genres").compactMap { $0.string("name") },
+            genres: Self.extractGenres(from: comic),
             status: StatusParser.parse(comic.string("status")),
             coverUrl: comic.string("thumbnail"),
             altTitles: comic["alt_titles"] as? [String] ?? []
@@ -79,5 +82,14 @@ public final class PizzaReaderSource: ThemeSource, MangaSource {
             throw HTTPError.parse("as páginas")
         }
         return pages.enumerated().map { SourcePageItem(pageNumber: $0.offset + 1, imageUrl: $0.element, referer: "\(baseUrl)/") }
+    }
+
+    private static func extractGenres(from comic: [String: Any]) -> [String] {
+        var genres = comic.array("genres").compactMap { $0.string("name") }
+        let flaggedAdult = (comic["adult"] as? Bool) == true
+            || (comic["is_adult"] as? Bool) == true
+            || (comic["nsfw"] as? Bool) == true
+        if flaggedAdult { genres.append("Adult") }
+        return genres
     }
 }

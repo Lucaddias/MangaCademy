@@ -10,10 +10,23 @@ struct UpdatesView: View {
 
     @State private var model = UpdatesViewModel()
     @State private var feedRevision = 0
+    @State private var manualRefresh: ManualRefresh?
     @AppStorage("updates_filter_unread") private var onlyUnread = false
     @AppStorage("updates_filter_downloaded") private var onlyDownloaded = false
     @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var readingTarget: LibraryReadingTarget?
+
+    private enum ManualRefresh: Equatable {
+        case loading(UUID)
+        case upToDate
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .loading: "Carregando…"
+            case .upToDate: "Você está em dia"
+            }
+        }
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -24,10 +37,18 @@ struct UpdatesView: View {
                 onlyUnread: onlyUnread,
                 onlyDownloaded: onlyDownloaded
             )
-            let days = Dictionary(grouping: items) { Calendar.current.startOfDay(for: $0.date) }
+            let calendar = Calendar.current
+            let days = Dictionary(grouping: items) { calendar.startOfDay(for: $0.date) }
             List {
                 Group {
-                    if model.updater.isRunning {
+                    if let manualRefresh {
+                        Text(manualRefresh.title)
+                            .textRole(.meta)
+                            .foregroundStyle(Theme.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if model.updater.isRunning && manualRefresh == nil {
                         Label {
                             Text("Verificando novidades…")
                         } icon: {
@@ -43,15 +64,11 @@ struct UpdatesView: View {
                                 .textRole(.meta)
                                 .foregroundStyle(Theme.caution)
                         }
-                    } else if isUpToDate && !items.isEmpty {
-                        Label("Você está em dia", systemImage: "checkmark.circle")
-                            .textRole(.meta)
-                            .foregroundStyle(Theme.inkSecondary)
                     }
                     if items.isEmpty && model.hasLoadedFeed && !model.updater.isRunning {
                         ContentUnavailableView(
-                            isUpToDate ? "Você está em dia" : "Sem novidades para mostrar",
-                            systemImage: isUpToDate ? "checkmark.circle" : "bell",
+                            "Sem novidades para mostrar",
+                            systemImage: "bell",
                             description: Text(emptyDescription)
                         )
                     }
@@ -66,7 +83,7 @@ struct UpdatesView: View {
                             row(item, continuesPrevious: offset > 0 && dayItems[offset - 1].manga.id == item.manga.id)
                         }
                     } header: {
-                        Text(day.formatted(.relative(presentation: .named, unitsStyle: .wide)).capitalized(with: .current))
+                        Text(dayTitle(day, calendar: calendar))
                             .textRole(.caption)
                             .fontWeight(.semibold)
                     }
@@ -77,20 +94,10 @@ struct UpdatesView: View {
             }
             .listStyle(.plain)
             .themedList()
-            .navigationTitle("Novidades")
-            .refreshable {
-                OperationalDiagnostics.shared.activate("updates_request_refresh")
-                await model.updater.update(categoryId: model.categoryFilter, context: modelContext, recent: .scheduled)
-            }
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await showManualRefresh() }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        UpcomingView()
-                    } label: {
-                        Image(systemName: "calendar")
-                    }
-                    .accessibilityLabel("Próximos lançamentos")
-                }
+                PrimaryNavigationTitle(title: "Novidades")
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Toggle("Só não lidos", isOn: diagnosticBinding($onlyUnread, "updates_only_unread"))
@@ -120,6 +127,7 @@ struct UpdatesView: View {
                 AppNavigation.shared.updatesLastViewed = Date()
                 UpdateNotifier.clearBadge()
             }
+            .onDisappear { manualRefresh = nil }
             .task {
                 await model.prepare()
                 await model.updater.checkRecentOnOpen(context: modelContext)
@@ -136,16 +144,25 @@ struct UpdatesView: View {
         }
     }
 
-    private var isUpToDate: Bool {
-        guard !favorites.isEmpty, model.updater.errors.isEmpty, let last = model.updater.lastRecentRun else { return false }
-        return model.updater.lastRecentNewCount == 0 && Date().timeIntervalSince(last) < 3_600
+    private func showManualRefresh() async {
+        OperationalDiagnostics.shared.activate("updates_request_refresh")
+        let request = ManualRefresh.loading(UUID())
+        manualRefresh = request
+        try? await Task.sleep(for: .milliseconds(500))
+        guard manualRefresh == request else { return }
+        manualRefresh = Task.isCancelled ? nil : .upToDate
     }
 
     private var emptyDescription: String {
         if favorites.isEmpty { return "Adicione obras à biblioteca para acompanhar seus capítulos." }
         if UpdateSettings.shared.intervalHours == 0 { return "A verificação automática está desligada nos Ajustes." }
-        if let last = model.updater.lastRecentRun { return "Última verificação: \(last.formatted(.relative(presentation: .named)))." }
         return "Os capítulos aparecem aqui depois da verificação automática."
+    }
+
+    private func dayTitle(_ day: Date, calendar: Calendar) -> String {
+        if calendar.isDateInToday(day) { return "Hoje" }
+        if calendar.isDateInYesterday(day) { return "Ontem" }
+        return day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "pt_BR")))
     }
 
     private func row(_ item: UpdateItem, continuesPrevious: Bool) -> some View {
@@ -162,7 +179,7 @@ struct UpdatesView: View {
                     if continuesPrevious {
                         Color.clear
                     } else {
-                        AsyncMangaCover(urlString: work.coverUrl, cornerRadius: Theme.Radius.thumb, referer: work.coverSourceId.flatMap { SourceManager.shared.getSource(id: $0)?.imageReferer })
+                        AsyncMangaCover(urlString: work.coverUrl, cornerRadius: Theme.Radius.thumb, referer: work.coverSourceId.flatMap { SourceRouter.shared.getSource(id: $0)?.imageReferer })
                     }
                 }
                 .frame(width: 40, height: continuesPrevious ? 0 : 60)
@@ -203,49 +220,6 @@ struct UpdatesView: View {
 
 }
 
-/// Próximos lançamentos previstos (intervalo mediano entre capítulos de cada obra).
-struct UpcomingView: View {
-    @Query(filter: #Predicate<Manga> { $0.isFavorite == true && $0.nextUpdateAt != nil }, sort: \Manga.nextUpdateAt)
-    private var mangas: [Manga]
-
-    var body: some View {
-        let days = Dictionary(grouping: mangas) { Calendar.current.startOfDay(for: $0.nextUpdateAt ?? Date()) }
-        List {
-            if mangas.isEmpty {
-                ContentUnavailableView(
-                    "Sem previsões",
-                    systemImage: "calendar",
-                    description: Text("A previsão aparece depois que a obra tem alguns capítulos com data de lançamento.")
-                )
-            }
-            ForEach(days.keys.sorted(), id: \.self) { day in
-                Section(day.formatted(date: .complete, time: .omitted).capitalized(with: .current)) {
-                    ForEach(days[day] ?? []) { manga in
-                        NavigationLink {
-                            MangaDetailView(work: UnifiedWork(libraryManga: manga))
-                        } label: {
-                            HStack(spacing: 12) {
-                                AsyncMangaCover(urlString: UnifiedWork(libraryManga: manga).coverUrl, cornerRadius: Theme.Radius.thumb)
-                                    .frame(width: 36, height: 54)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(manga.title).textRole(.body).lineLimit(2)
-                                    if let latest = manga.latestUploadAt {
-                                        Text("Último: \(latest.formatted(date: .abbreviated, time: .omitted))")
-                                            .textRole(.caption)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .themedList()
-        .navigationTitle("Próximos")
-        .diagnosticScreen("upcoming")
-    }
-}
-
 /// Obras que falharam na última atualização, com "tentar de novo".
 struct UpdateErrorsView: View {
     @Environment(\.modelContext) private var modelContext
@@ -267,6 +241,7 @@ struct UpdateErrorsView: View {
         }
         .themedList()
         .navigationTitle("Erros da atualização")
+        .hidesTabBar()
         .toolbar {
             Button("Tentar de novo") {
                 OperationalDiagnostics.shared.activate("updates_retry_errors")
@@ -367,6 +342,7 @@ struct UpdateSettingsView: View {
         }
         .themedList()
         .navigationTitle("Atualizações")
+        .hidesTabBar()
         .task { await refreshNotificationStatus() }
         .diagnosticScreen("update_settings")
     }

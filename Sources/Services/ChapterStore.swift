@@ -60,7 +60,6 @@ enum ChapterStore {
         if (try? context.save()) != nil, newlyRead {
             syncRead([chapter.chapterNumber], mangaId: mangaId, mangaTitle: mangaTitle, context: context)
         }
-        if read { TrackerManager.shared.chapterRead(chapter.chapterNumber, mangaId: mangaId, context: context) }
     }
 
     /// Marca vários capítulos de uma vez ("Marcar todos como lidos", seleção), salvando uma vez só.
@@ -93,9 +92,6 @@ enum ChapterStore {
         refreshUnreadCount(mangaId: mangaId, context: context)
         if (try? context.save()) != nil {
             syncRead(newlyRead, mangaId: mangaId, mangaTitle: mangaTitle, context: context)
-        }
-        if read, let highest = chapters.map(\.chapterNumber).max() {
-            TrackerManager.shared.chapterRead(highest, mangaId: mangaId, context: context)
         }
     }
 

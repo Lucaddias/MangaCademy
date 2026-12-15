@@ -5,7 +5,6 @@ public struct MangaDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
     @Query private var libraryMatches: [Manga]
     @Query private var chapterStates: [Chapter]
     @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
@@ -31,7 +30,6 @@ public struct MangaDetailView: View {
     @State private var searchQuery: SearchRequest?
     @State private var downloadVersion = 0
     @State private var webTarget: WebTarget?
-    @State private var showTracking = false
     /// "Marcar todos como lidos" (true) ou "Desmarcar todos" (false) esperando confirmação.
     @State private var bulkRead: Bool?
     /// O cabeçalho (com o título) está na tela; quando sai, o título vai para a barra.
@@ -51,7 +49,7 @@ public struct MangaDetailView: View {
     public init(sourceId: String, remoteUrl: String, title: String, coverUrl: String?) {
         let ref = WorkSourceRef(
             sourceId: sourceId,
-            sourceName: SourceManager.shared.sourceName(id: sourceId),
+            sourceName: SourceRouter.shared.sourceName(id: sourceId),
             remoteUrl: remoteUrl,
             title: title,
             coverUrl: coverUrl,
@@ -105,7 +103,7 @@ public struct MangaDetailView: View {
 
     public var body: some View {
         List {
-            if blockAdult && model.isAdult {
+            if model.isAdult {
                 blockedNotice
                     .listRowSeparator(.hidden)
             } else {
@@ -130,7 +128,11 @@ public struct MangaDetailView: View {
         .navigationTitle(model.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        .hidesTabBar()
         .refreshable {
+            for ref in model.blockedRefs {
+                SourceRouter.shared.resetHealth(for: ref.sourceId)
+            }
             await model.reload()
             model.syncLibrary(localManga, context: modelContext)
         }
@@ -145,11 +147,11 @@ public struct MangaDetailView: View {
             )
             .environment(\.diagnosticReaderOpening, readerOpening)
         }
-        .sheet(isPresented: $showTracking) {
-            TrackingSheet(mangaId: progressId, title: model.displayTitle)
-        }
         .sheet(item: $webTarget) { target in
             SourceWebView(title: target.title, url: target.url) {
+                for ref in model.blockedRefs {
+                    SourceRouter.shared.resetHealth(for: ref.sourceId)
+                }
                 Task { await model.reload() }
             }
         }
@@ -347,7 +349,7 @@ public struct MangaDetailView: View {
                 .diagnosticControl("work_selection_mark_previous")
                 .accessibilityLabel("Marcar anteriores como lidos")
             }
-        } else {
+        } else if !model.isAdult {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Próximo capítulo") {
@@ -400,10 +402,6 @@ public struct MangaDetailView: View {
                         } label: { Label("Notas", systemImage: "note.text") }
                     }
                     Button {
-                        OperationalDiagnostics.shared.activate("work_tracking")
-                        showTracking = true
-                    } label: { Label("Rastreamento", systemImage: "chart.line.uptrend.xyaxis") }
-                    Button {
                         OperationalDiagnostics.shared.activate("work_menu_sources")
                         showSources = true
                     } label: { Label("Fontes desta obra", systemImage: "square.stack") }
@@ -423,7 +421,7 @@ public struct MangaDetailView: View {
     }
 
     private var webURL: URL? {
-        guard let ref = model.work.refs.first, let source = SourceManager.shared.getSource(id: ref.sourceId) else { return nil }
+        guard let ref = model.work.refs.first, let source = SourceRouter.shared.getSource(id: ref.sourceId) else { return nil }
         if ref.remoteUrl.hasPrefix("http") { return URL(string: ref.remoteUrl) }
         return URL(string: source.baseUrl + (ref.remoteUrl.hasPrefix("/") ? "" : "/") + ref.remoteUrl)
     }
@@ -556,15 +554,15 @@ public struct MangaDetailView: View {
         }
     }
 
-    /// Obra com tag adulta enquanto o filtro está ligado em Ajustes.
+    /// Obra com conteúdo +18 bloqueado permanentemente.
     private var blockedNotice: some View {
         VStack(spacing: 12) {
             Image(systemName: "eye.slash")
                 .font(.largeTitle)
                 .foregroundStyle(Theme.inkTertiary)
-            Text("Obra bloqueada")
+            Text("Conteúdo +18 bloqueado")
                 .textRole(.section)
-            Text("Marcada como adulta. Dá para liberar em Ajustes.")
+            Text("Esta obra foi ocultada porque contém conteúdo adulto (+18).")
                 .textRole(.meta)
                 .multilineTextAlignment(.center)
         }
@@ -986,7 +984,7 @@ public struct MangaDetailView: View {
         var parts: [String] = []
         if let pageInProgress { parts.append("Página \(pageInProgress)") }
         if let scan = ch.scanlator, !scan.isEmpty { parts.append(scan) }
-        if model.work.refs.count > 1 { parts.append(SourceManager.shared.sourceName(id: ch.sourceId)) }
+        if model.work.refs.count > 1 { parts.append(SourceRouter.shared.sourceName(id: ch.sourceId)) }
         if let date = ch.uploadDate { parts.append(date.formatted(date: .abbreviated, time: .omitted)) }
         return parts.joined(separator: " • ")
     }
@@ -1021,7 +1019,7 @@ public struct MangaDetailView: View {
     @ViewBuilder
     private var blockedBanner: some View {
         ForEach(model.blockedRefs, id: \.id) { ref in
-            if let source = SourceManager.shared.getSource(id: ref.sourceId), let url = URL(string: source.baseUrl) {
+            if let source = SourceRouter.shared.getSource(id: ref.sourceId), let url = URL(string: source.baseUrl) {
                 Button {
                     OperationalDiagnostics.shared.activate("work_open_blocked_web")
                     webTarget = WebTarget(title: source.name, url: url)

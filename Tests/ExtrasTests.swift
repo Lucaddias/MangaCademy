@@ -17,17 +17,6 @@ struct ExtrasTests {
         #expect(navigation.tab == .library)
     }
 
-    @Test func aniListTokenGoesToKeychain() async throws {
-        let tracker = AniListTracker()
-        tracker.logout()
-        #expect(!tracker.isLoggedIn)
-        try await tracker.completeOAuth(callback: URL(string: "mangacademy://anilist#access_token=abc123&token_type=Bearer&expires_in=1")!)
-        #expect(tracker.isLoggedIn)
-        #expect(Keychain.get("anilist_token") == "abc123")
-        tracker.logout()
-        #expect(!tracker.isLoggedIn)
-    }
-
     @Test func readingTimeFormat() {
         #expect(StatsView.duration(3_660).contains("1"))
         #expect(!StatsView.duration(90_000).isEmpty)

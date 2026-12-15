@@ -8,7 +8,7 @@ struct LibraryLogicTests {
         LibraryEntry(id: id, title: title, altTitles: ["Alt \(title)"], author: author, artist: nil, genres: genres,
                      sourceNames: [source], sourceIds: ["ky-\(id)"], status: status, unreadCount: unread, chapterCount: unread,
                      lastReadAt: lastRead, lastUpdated: nil, latestUploadAt: nil, favoriteAt: nil, isStarted: started,
-                     hasBookmarks: false, isDownloaded: false, isTracked: false)
+                     hasBookmarks: false, isDownloaded: false)
     }
 
     @Test func triStateFilters() {

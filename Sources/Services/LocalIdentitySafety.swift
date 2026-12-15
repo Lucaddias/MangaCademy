@@ -45,7 +45,6 @@ enum LocalIdentitySafety {
             let chapters = try context.fetch(FetchDescriptor<Chapter>(predicate: #Predicate { ids.contains($0.mangaId) }))
             if chapters.contains(where: { $0.isRead || $0.isBookmarked || $0.lastPageRead > 0 || $0.lastReadDate != nil }) { return .deny }
             if try context.fetchCount(FetchDescriptor<HistoryEntry>(predicate: #Predicate { ids.contains($0.mangaId) })) > 0 { return .deny }
-            if try context.fetchCount(FetchDescriptor<TrackRecord>(predicate: #Predicate { ids.contains($0.mangaId) })) > 0 { return .deny }
             if ids.contains(where: { FileManager.default.fileExists(atPath: downloads.mangaDirectory(mangaId: $0).path) }) { return .deny }
             return .allow(preferredID: matchingMangaIDs.first)
         } catch {

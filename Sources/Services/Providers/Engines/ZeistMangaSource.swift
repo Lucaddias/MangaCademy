@@ -32,8 +32,12 @@ public final class ZeistMangaSource: ThemeSource, MangaSource {
         let items: [SourceMangaItem] = entries.compactMap { entry in
             let terms = Set(entry.array("category").compactMap { $0.string("term") })
             guard terms.contains(mangaCategory), terms.isDisjoint(with: excludedCategories) else { return nil }
+            let genres = Array(terms.subtracting([mangaCategory]))
+            guard !ContentFilter.isAdult(genres: genres) else { return nil }
             guard let title = entry.dict("title")?.string("$t"), let link = alternateLink(entry) else { return nil }
-            return item(remoteUrl: storedPath(link), title: title, cover: thumbnail(entry))
+            var result = item(remoteUrl: storedPath(link), title: title, cover: thumbnail(entry))
+            result.genres = genres
+            return result
         }
         let hasNext = entries.count > pageSize
         return SourceMangaPage(items: Array(items.prefix(pageSize)), hasNextPage: hasNext)
@@ -74,7 +78,10 @@ public final class ZeistMangaSource: ThemeSource, MangaSource {
         let title = doc.first("//header//h1 | //h1[\(cls("entry-title"))] | //h1")?.text.nilIfEmpty ?? ogTitle ?? remoteUrl
         let description = doc.first("//*[@id='synopsis'] | //*[\(cls("synopsis"))]")?.text.nilIfEmpty
             ?? doc.first("//meta[@property='og:description']")?.attr("content")
-        let genres = doc.select("//div[\(cls("mt-15"))]/a[@rel='tag'] | //*[\(cls("genres"))]//a").map(\.text).filter { !$0.isEmpty }
+        var genres = doc.select("//div[\(cls("mt-15"))]/a[@rel='tag'] | //*[\(cls("genres"))]//a").map(\.text).filter { !$0.isEmpty }
+        if doc.first("//*[\(cls("adult")) or \(cls("nsfw"))]") != nil {
+            genres.append("Adult")
+        }
         return SourceMangaDetail(
             remoteUrl: remoteUrl,
             title: title,

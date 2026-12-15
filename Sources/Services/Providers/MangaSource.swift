@@ -26,8 +26,8 @@ public extension MangaSource {
     }
 }
 
-/// Fontes multi-idioma que se ajustam ao filtro de idioma/+18 (ex.: MangaDex, ComicK).
+/// Fontes multi-idioma que se ajustam ao filtro de idioma (ex.: MangaDex, ComicK).
 /// Retorna `nil` quando a fonte não deve participar do catálogo para aquele filtro.
 public protocol LanguageScopedSource: MangaSource {
-    func scoped(to filter: LanguageFilter, includeNsfw: Bool) -> MangaSource?
+    func scoped(to filter: LanguageFilter) -> MangaSource?
 }

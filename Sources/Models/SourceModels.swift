@@ -15,6 +15,8 @@ public struct SourceMangaItem: Identifiable, Hashable, Sendable {
     public var genres: [String]
     /// A listagem já trouxe títulos alternativos e tags (não precisa abrir a página da obra).
     public var hasFullMetadata: Bool
+    /// A fonte confirmou a classificação abaixo de 18 anos nesta resposta.
+    public var isConfirmedNonAdult: Bool
     /// Capítulo mais novo, quando a listagem informa (usado em "Recentes").
     public var latestChapterName: String?
     public var latestChapterDate: Date?
@@ -30,7 +32,8 @@ public struct SourceMangaItem: Identifiable, Hashable, Sendable {
         genres: [String] = [],
         hasFullMetadata: Bool = false,
         latestChapterName: String? = nil,
-        latestChapterDate: Date? = nil
+        latestChapterDate: Date? = nil,
+        isConfirmedNonAdult: Bool = false
     ) {
         self.id = "\(sourceId):\(remoteUrl)"
         self.sourceId = sourceId
@@ -44,11 +47,12 @@ public struct SourceMangaItem: Identifiable, Hashable, Sendable {
         self.hasFullMetadata = hasFullMetadata
         self.latestChapterName = latestChapterName
         self.latestChapterDate = latestChapterDate
+        self.isConfirmedNonAdult = isConfirmedNonAdult
     }
 }
 
 /// Uma página de resultados de catálogo/busca de uma fonte.
-public struct SourceMangaPage {
+public struct SourceMangaPage: Sendable {
     public let items: [SourceMangaItem]
     public let hasNextPage: Bool
 

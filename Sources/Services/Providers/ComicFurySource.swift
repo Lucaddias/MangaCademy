@@ -9,13 +9,44 @@ public final class ComicFurySource: ThemeSource, MangaSource {
         return language == "pt-BR" ? "pt" : language
     }
 
-    /// Obras com aviso de conteúdo mostram um formulário antes: confirma e segue.
-    private func page(_ url: String) async throws -> HTMLDocument {
+    private struct PageResponse {
+        let doc: HTMLDocument
+        let isAdultBlocked: Bool
+    }
+
+    private static let adultWarningMarkers = [
+        "nudity", "sexual", "erotic", "porn", "hentai", "smut", "fetish",
+        "explicit", "nsfw", "18+", "+18", "over 18", "adults only", "adult content"
+    ]
+
+    private static func isAdultWarning(_ doc: HTMLDocument) -> Bool {
+        guard doc.first("//title")?.text.contains("Content Warning") == true,
+              doc.first("//input[@name='proceed' and @value='View Webcomic']") != nil else {
+            return false
+        }
+        let bodyText = (doc.first("//body")?.text ?? "").lowercased()
+        if adultWarningMarkers.contains(where: bodyText.contains) { return true }
+        return doc.select("//*").contains { element in
+            let t = element.ownText.trimmed
+            return !t.isEmpty && t.count < 80 && ContentFilter.isAdultTag(t)
+        }
+    }
+
+    /// Nunca envia confirmação para avisos de conteúdo +18; apenas avisos não sexuais avançam.
+    private func page(_ url: String) async throws -> PageResponse {
         let doc = try await http.html(url)
         guard doc.first("//title")?.text.contains("Content Warning") == true,
-              doc.first("//input[@name='proceed' and @value='View Webcomic']") != nil,
-              let token = doc.first("//input[@name='token']")?.attr("value") else { return doc }
-        return try await http.postFormHTML(url, fields: [("token", token), ("proceed", "View Webcomic")])
+              doc.first("//input[@name='proceed' and @value='View Webcomic']") != nil else {
+            return PageResponse(doc: doc, isAdultBlocked: false)
+        }
+        if Self.isAdultWarning(doc) {
+            return PageResponse(doc: doc, isAdultBlocked: true)
+        }
+        guard let token = doc.first("//input[@name='token']")?.attr("value") else {
+            return PageResponse(doc: doc, isAdultBlocked: false)
+        }
+        let accepted = try await http.postFormHTML(url, fields: [("token", token), ("proceed", "View Webcomic")])
+        return PageResponse(doc: accepted, isAdultBlocked: false)
     }
 
     public func fetchPopular(page: Int) async throws -> SourceMangaPage {
@@ -31,7 +62,7 @@ public final class ComicFurySource: ThemeSource, MangaSource {
     }
 
     private func searchPage(page number: Int, query: String, sort: Int) async throws -> SourceMangaPage {
-        let doc = try await page("\(baseUrl)/search.php?query=\(HTTPClient.queryEncode(query))&page=\(number)&language=\(siteLanguage)&sort=\(sort)")
+        let doc = try await page("\(baseUrl)/search.php?query=\(HTTPClient.queryEncode(query))&page=\(number)&language=\(siteLanguage)&sort=\(sort)&fn=0&fs=0").doc
         let items: [SourceMangaItem] = doc.select("//div[\(cls("webcomic-result"))]").compactMap { result in
             guard let link = result.first(".//div[\(cls("webcomic-result-avatar"))]//a"), let href = link.absAttr("href"),
                   let title = result.first(".//div[\(cls("webcomic-result-title"))]")?.attr("title")?.nilIfEmpty else { return nil }
@@ -47,7 +78,17 @@ public final class ComicFurySource: ThemeSource, MangaSource {
     }
 
     public func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
-        let doc = try await page(absoluteURL(remoteUrl))
+        let response = try await page(absoluteURL(remoteUrl))
+        let doc = response.doc
+        if response.isAdultBlocked {
+            let blockedTitle = doc.first("//title")?.text
+                .components(separatedBy: " - ").first?.nilIfEmpty ?? slug(remoteUrl)
+            return SourceMangaDetail(
+                remoteUrl: remoteUrl,
+                title: blockedTitle,
+                genres: ["Adult"]
+            )
+        }
         let tags = doc.first("//div[\(cls("description-tags"))]")
         let genres = tags.map { $0.select("./*").map(\.text) }
             ?? doc.select("//div[\(cls("authorinfo")) and contains(., 'Genre')]//a").map(\.text)
@@ -64,8 +105,26 @@ public final class ComicFurySource: ThemeSource, MangaSource {
     }
 
     public func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
-        async let detail = fetchMetadata(remoteUrl: remoteUrl)
-        let archive = try await page("\(baseUrl)/read/\(slug(remoteUrl))/archive")
+        async let detailTask = fetchMetadata(remoteUrl: remoteUrl)
+        let archiveResponse = try await page("\(baseUrl)/read/\(slug(remoteUrl))/archive")
+        let detail = try await detailTask
+        if ContentFilter.isAdult(genres: detail.genres) || archiveResponse.isAdultBlocked {
+            let blockedDetail = ContentFilter.isAdult(genres: detail.genres)
+                ? detail
+                : SourceMangaDetail(
+                    remoteUrl: detail.remoteUrl,
+                    title: detail.title,
+                    author: detail.author,
+                    artist: detail.artist,
+                    description: detail.description,
+                    genres: detail.genres + ["Adult"],
+                    status: detail.status,
+                    coverUrl: detail.coverUrl,
+                    altTitles: detail.altTitles
+                )
+            return (blockedDetail, [])
+        }
+        let archive = archiveResponse.doc
 
         // Com capítulos, cada um tem o próprio arquivo paginado; sem, é uma lista só
         var entries: [(url: String, title: String, date: Date?)] = []
@@ -76,7 +135,9 @@ public final class ComicFurySource: ThemeSource, MangaSource {
             for group in groups {
                 guard let href = group.absAttr("href") else { continue }
                 let header = group.first(".//*[\(cls("archive-chapter-title"))]")?.text.nilIfEmpty ?? group.text
-                entries += try await collect(try await page(href), header: header)
+                let groupPage = try await page(href)
+                guard !groupPage.isAdultBlocked else { continue }
+                entries += try await collect(groupPage.doc, header: header)
             }
         }
         let total = entries.count
@@ -85,7 +146,7 @@ public final class ComicFurySource: ThemeSource, MangaSource {
             item.mangaRemoteUrl = remoteUrl
             return item
         }
-        return (try await detail, chapters)
+        return (detail, chapters)
     }
 
     /// Todas as páginas de um arquivo, seguindo a paginação.
@@ -101,14 +162,20 @@ public final class ComicFurySource: ThemeSource, MangaSource {
             }
             guard let next = current.first("//span[\(cls("vfpagecurrent"))]/following-sibling::a[1][\(cls("vfpage"))]")?.absAttr("href"),
                   visited.insert(next).inserted else { break }
-            current = try await page(next)
+            let nextResponse = try await page(next)
+            guard !nextResponse.isAdultBlocked else { break }
+            current = nextResponse.doc
         }
         return result
     }
 
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {
         let url = absoluteURL(chapterRemoteUrl)
-        let doc = try await page(url)
+        let response = try await page(url)
+        guard !response.isAdultBlocked else {
+            throw HTTPError.parse("conteúdo +18 bloqueado")
+        }
+        let doc = response.doc
         // A rolagem infinita já traz as próximas tiras: só a primeira é deste capítulo
         var urls = doc.select("(//div[\(cls("is--comic-page"))])[1]//div[\(cls("is--image-segment"))]//img").compactMap { $0.absAttr("src") }
         if urls.isEmpty { urls = doc.select("//img[@id='comicimage']").compactMap { $0.absAttr("src") } }

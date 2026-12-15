@@ -71,9 +71,14 @@ public final class NamiComiSource: ThemeSource, MangaSource {
         try await titles(page: page, extra: [("title", query), ("availableTranslatedLanguages[]", apiLanguage)])
     }
 
+    private static let safeRatings: [(String, String)] = [
+        ("contentRatings[]", "safe"),
+        ("contentRatings[]", "restricted"),
+    ]
+
     private func titles(page: Int, extra: [(String, String)]) async throws -> SourceMangaPage {
         let offset = (page - 1) * Self.pageSize
-        let params = [("limit", "\(Self.pageSize)"), ("offset", "\(offset)")] + extra + Self.includes + Self.types
+        let params = [("limit", "\(Self.pageSize)"), ("offset", "\(offset)")] + extra + Self.safeRatings + Self.includes + Self.types
         guard let root = try await http.json(url("/title/search", params)) as? [String: Any] else { return .empty }
         let meta = root.dict("meta") ?? [:]
         let total = meta.int("total") ?? 0
@@ -91,7 +96,7 @@ public final class NamiComiSource: ThemeSource, MangaSource {
     }
 
     private func makeItem(_ entity: [String: Any]) -> SourceMangaItem? {
-        guard let detail = makeDetail(entity) else { return nil }
+        guard let detail = makeDetail(entity), !ContentFilter.isAdult(genres: detail.genres) else { return nil }
         var result = item(remoteUrl: detail.remoteUrl, title: detail.title, cover: detail.coverUrl)
         result.genres = detail.genres
         result.altTitles = detail.altTitles

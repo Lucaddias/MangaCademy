@@ -1,13 +1,11 @@
 import SwiftUI
 import SwiftData
 
-/// Catálogo unificado de todas as fontes Keiyoushi com motor iOS, em todos os idiomas, ou de uma fonte só
+/// Catálogo unificado de todas as fontes integradas no aplicativo, em todos os idiomas, ou de uma fonte só
 /// (menu do título). O idioma preferido (Ajustes) só decide a ordem dos selos de idioma.
 public struct BrowseView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
-    @AppStorage(Preferences.Key.showNsfwSources) private var showNsfw = Preferences.Default.showNsfwSources
-    @AppStorage(Preferences.Key.blockAdultTags) private var blockAdult = Preferences.Default.blockAdultTags
 
     @AppStorage(Preferences.Key.catalogSource) private var sourceId = ""
 
@@ -32,9 +30,8 @@ public struct BrowseView: View {
     public var body: some View {
         NavigationStack {
             catalog
-                // O cabeçalho próprio faz o papel da barra; o título fica para o botão de voltar
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { sourceToolbar }
                 .diagnosticScreen("browse")
         }
     }
@@ -43,7 +40,7 @@ public struct BrowseView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.canvas)
-            // Título, busca e filtros numa faixa translúcida: as capas passam por baixo
+            // Busca e filtros numa faixa translúcida: as capas passam por baixo
             .floatingHeader { header }
             .sheet(isPresented: $showSourcePicker) {
                 NavigationStack {
@@ -68,14 +65,16 @@ public struct BrowseView: View {
             }
             .onChange(of: model.searchText) { _, _ in
                 if model.clearSearchIfNeeded() { reload() }
+                model.updateSuggestions(preferred: preferred)
+            }
+            .onChange(of: searchFocused) { _, focused in
+                if focused { model.preloadSuggestions() }
             }
             .onAppear { diagnosticSearch.reappear() }
             .onDisappear { diagnosticSearch.leave() }
             .onChange(of: diagnosticLoadResult, initial: true) { _, result in diagnosticSearch.loaded(result) }
             .onChange(of: model.sort) { _, _ in reload() }
             .onChange(of: sourceId) { _, _ in reload() }
-            .onChange(of: showNsfw) { _, _ in reload() }
-            .onChange(of: blockAdult) { _, _ in reload() }
             .task {
                 if model.feed.totalSources == 0 { reload() }
             }
@@ -93,14 +92,29 @@ public struct BrowseView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            sourceMenu
-                .padding(.horizontal, Theme.Space.margin)
             searchField
                 .padding(.horizontal, Theme.Space.margin)
+            if showsSuggestions {
+                SearchSuggestionList(suggestions: model.suggestions) { suggestion in
+                    OperationalDiagnostics.shared.activate("browse_pick_suggestion")
+                    model.choose(suggestion)
+                    searchFocused = false
+                    reload()
+                }
+                .padding(.horizontal, Theme.Space.margin)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             filterChips
         }
         .padding(.top, Theme.Space.xs)
         .padding(.bottom, Theme.Space.m)
+        .animation(.snappy(duration: 0.2), value: showsSuggestions)
+    }
+
+    /// Sugestões do índice local enquanto digita. Só em "Todas as fontes": o índice cobre o catálogo inteiro,
+    /// então numa fonte só ele sugeriria obras que ela não tem.
+    private var showsSuggestions: Bool {
+        searchFocused && selectedSource == nil && !model.suggestions.isEmpty
     }
 
     /// "Explorar" = todas as fontes; o menu troca para uma fonte só.
@@ -109,11 +123,21 @@ public struct BrowseView: View {
     }
 
     private var selectedSource: MangaSource? {
-        model.selectedSource(id: sourceId, includeNsfw: showNsfw)
+        model.selectedSource(id: sourceId)
     }
 
     private var quickSources: [MangaSource] {
-        model.quickSources(selected: selectedSource, featuredID: CatalogSourcePicker.featuredId, includeNsfw: showNsfw)
+        model.quickSources(selected: selectedSource, featuredIDs: CatalogSourcePicker.featuredIds)
+    }
+
+    @ToolbarContentBuilder
+    private var sourceToolbar: some ToolbarContent {
+        let item = ToolbarItem(placement: .topBarLeading) { sourceMenu }
+        if #available(iOS 26, *) {
+            item.sharedBackgroundVisibility(.hidden)
+        } else {
+            item
+        }
     }
 
     private var sourceMenu: some View {
@@ -131,16 +155,19 @@ public struct BrowseView: View {
         } label: {
             HStack(spacing: Theme.Space.xs) {
                 Text(title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Theme.ink)
+                    .modifier(PrimaryNavigationTitle.Typography())
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.inkSecondary)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Fonte: \(selectedSource?.name ?? "todas")")
+        // Sem o recuo de botão da toolbar: o título alinha com o das outras abas
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(selectedSource.map { "Fonte: \($0.name)" } ?? "Explorar, todas as fontes")
         .accessibilityHint("Troca a fonte do catálogo")
     }
 
@@ -240,7 +267,7 @@ public struct BrowseView: View {
                         .textRole(.meta)
                         .multilineTextAlignment(.center)
                     if model.feed.totalSources > 1 {
-                        Text("\(model.feed.finishedSources)/\(model.feed.totalSources) fontes")
+                        Text(sourceProgress)
                             .textRole(.caption)
                             .monospacedDigit()
                     }
@@ -250,6 +277,16 @@ public struct BrowseView: View {
             }
         } else {
             ScrollView {
+                if model.feed.isRefreshing || (model.feed.mode == .latest && model.feed.checkedSources < model.feed.totalSources) {
+                    HStack(spacing: Theme.Space.s) {
+                        ProgressView()
+                        Text(model.feed.totalSources > 1 ? sourceProgress : "Atualizando catálogo")
+                            .textRole(.caption)
+                            .monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Theme.Space.s)
+                }
                 LazyVGrid(columns: columns, spacing: Theme.Space.gridRow) {
                     let index = LibraryIndex(favorites)
                     ForEach(model.feed.works) { work in
@@ -265,7 +302,7 @@ public struct BrowseView: View {
                     .padding(.vertical, Theme.Space.xl)
             }
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { reload() }
+            .refreshable { model.feed.refresh() }
         }
     }
 
@@ -281,7 +318,7 @@ public struct BrowseView: View {
                 VStack(spacing: Theme.Space.s) {
                     ProgressView()
                     if model.feed.inFlight > 0 && model.feed.totalSources > 1 {
-                        Text("\(model.feed.finishedSources)/\(model.feed.totalSources) fontes")
+                        Text(sourceProgress)
                             .textRole(.caption)
                             .monospacedDigit()
                     }
@@ -298,7 +335,15 @@ public struct BrowseView: View {
     private var loadingTitle: String {
         if !model.feed.tagFilter.isEmpty { return "Procurando \(tagNames)" }
         if let activeQuery = model.activeQuery { return "Buscando “\(activeQuery)”" }
+        if let source = model.feed.popularSourceName { return "Carregando ranking de \(source)" }
         return "Carregando catálogo"
+    }
+
+    private var sourceProgress: String {
+        let checked = model.feed.checkedSources
+        let total = model.feed.totalSources
+        if checked == total && model.feed.verifyingCount > 0 { return "Verificando obras" }
+        return "\(checked) de \(total) fontes consultadas"
     }
 
     private var summaryText: String {
@@ -356,6 +401,6 @@ public struct BrowseView: View {
 
     private func reload() {
         diagnosticSearch.start(screen: "browse", search: model.activeQuery != nil)
-        model.reload(sourceId: selectedSource?.id, includeNsfw: showNsfw, context: modelContext)
+        model.reload(sourceId: selectedSource?.id, context: modelContext)
     }
 }

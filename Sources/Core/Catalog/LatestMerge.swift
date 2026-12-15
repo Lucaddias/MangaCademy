@@ -60,6 +60,12 @@ struct LatestMerge {
         return buffer.removeFirst()
     }
 
+    /// Primeiros resultados datados enquanto outras fontes ainda podem trazer datas mais novas.
+    mutating func popProvisionalDated() -> Entry? {
+        guard let first = buffer.first, first.sortDate != .distantPast else { return nil }
+        return buffer.removeFirst()
+    }
+
     /// Entre as fontes `available`, a que deve ser consultada agora: a de fronteira mais nova,
     /// desde que possa trazer algo mais novo que `date` (sem `date`, qualquer uma serve).
     func sourceToFetch(among available: some Collection<String>, newerThan date: Date?) -> String? {

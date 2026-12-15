@@ -1,6 +1,6 @@
 import Foundation
 
-public enum HTTPError: LocalizedError {
+public enum HTTPError: LocalizedError, Equatable, Sendable {
     case badURL(String)
     case badStatus(Int)
     case blocked
@@ -22,6 +22,10 @@ public final class HTTPClient {
 
     public static let browserUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
+    /// Troca o User-Agent das requisições que não passam um próprio (ferramentas de linha de comando).
+    /// No app fica sempre `nil`.
+    public static var userAgentOverride: String?
+
     private let session: URLSession
 
     public init() {
@@ -39,7 +43,7 @@ public final class HTTPClient {
         method: String = "GET",
         headers: [String: String] = [:],
         body: Data? = nil,
-        userAgent: String = HTTPClient.browserUserAgent
+        userAgent: String = HTTPClient.userAgentOverride ?? HTTPClient.browserUserAgent
     ) async throws -> (Data, URL) {
         guard let url = URL(string: urlString) else { throw HTTPError.badURL(urlString) }
         var req = URLRequest(url: url)
@@ -53,10 +57,14 @@ public final class HTTPClient {
         let (data, response) = try await session.data(for: req)
         let finalURL = response.url ?? url
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            if http.statusCode == 403 || http.statusCode == 503,
-               let text = String(data: data.prefix(4096), encoding: .utf8),
-               text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
-                throw HTTPError.blocked
+            if http.statusCode == 403 || http.statusCode == 503 {
+                if http.value(forHTTPHeaderField: "cf-mitigated")?.localizedCaseInsensitiveContains("challenge") == true {
+                    throw HTTPError.blocked
+                }
+                if let text = String(data: data.prefix(4096), encoding: .utf8),
+                   text.contains("cf-chl") || text.contains("Just a moment") || text.contains("challenge-platform") {
+                    throw HTTPError.blocked
+                }
             }
             throw HTTPError.badStatus(http.statusCode)
         }
