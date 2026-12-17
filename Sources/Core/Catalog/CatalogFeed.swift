@@ -9,7 +9,7 @@ import Observation
 /// quando a listagem não traz) e a impressão digital da capa. Assim a mesma obra com título
 /// traduzido entra unificada desde o início, e obras com tag adulta são escondidas.
 ///
-/// Recentes junta as fontes por data do capítulo. Populares usa o ranking de uma fonte por vez.
+/// Recentes junta as fontes por data do capítulo. Populares intercala o ranking das fontes nativas.
 @MainActor
 @Observable
 public final class CatalogFeed {
@@ -86,6 +86,8 @@ public final class CatalogFeed {
     private let injectedSources: [MangaSource]?
     private var targetCount = 0
     private var popularPositions: [String: Int] = [:]
+    private var popularSourceOrder: [String: Int] = [:]
+    private var popularSourceCounts: [String: Int] = [:]
     private var preservesPopularOrder = false
 
     // MARK: Recentes
@@ -185,12 +187,16 @@ public final class CatalogFeed {
         if let sourceId {
             sources = sources.filter { $0.id == sourceId }
         } else if mode == .popular {
-            let preferred = ["mangadex", "nexustoons", "asurascans"]
-            let rankingSource = preferred.lazy.compactMap { id in sources.first { $0.id == id } }.first
-                ?? sources.min { $0.id < $1.id }
-            sources = rankingSource.map { [$0] } ?? []
+            // Ranking intercalado das fontes nativas (NexusToons em pt-BR, MangaDex, Asura em inglês).
+            let preferred = ["nexustoons", "mangadex", "asurascans"]
+            let rankingSources = preferred.compactMap { id in sources.first { $0.id == id } }
+            sources = rankingSources.isEmpty ? sources.min { $0.id < $1.id }.map { [$0] } ?? [] : rankingSources
         }
-        popularSourceName = mode == .popular ? sources.first?.name : nil
+        popularSourceOrder = Dictionary(sources.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        popularSourceCounts = [:]
+        popularSourceName = mode == .popular && !sources.isEmpty
+            ? ListFormatter.localizedString(byJoining: sources.map(\.name))
+            : nil
         sourcesById = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         queue = sources.map(Cursor.init)
         queueHead = 0
@@ -354,8 +360,13 @@ public final class CatalogFeed {
         switch result {
         case .success(let pageResult):
             if mode == .popular {
+                // Posição = (posição na fonte × nº de fontes) + ordem da fonte: alterna 1º de cada, 2º de cada…
+                let stride = max(popularSourceOrder.count, 1)
+                let sourceOrder = popularSourceOrder[cursor.source.id] ?? 0
                 for item in pageResult.items where popularPositions[item.id] == nil {
-                    popularPositions[item.id] = popularPositions.count
+                    let rank = popularSourceCounts[cursor.source.id, default: 0]
+                    popularSourceCounts[cursor.source.id] = rank + 1
+                    popularPositions[item.id] = rank * stride + sourceOrder
                 }
             }
             let fresh = pageResult.items.filter { cursor.seen.insert($0.id).inserted }

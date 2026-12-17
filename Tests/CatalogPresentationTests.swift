@@ -4,9 +4,9 @@ import Testing
 
 @MainActor
 struct CatalogPresentationTests {
-    @Test func popularUsesOneSourceAndReplacesAtMostTwoLeaders() async throws {
+    @Test func popularIgnoresNonNativeSourcesAndReplacesAtMostTwoLeaders() async throws {
         let dex = PresentationSource(id: "mangadex")
-        let other = PresentationSource(id: "nexustoons")
+        let other = PresentationSource(id: "outra-fonte")
         let original = (0..<9).map { dex.item("original-\($0)") }
         let next = (0..<9).map { dex.item("novo-\($0)") }
         await dex.responses.setPopular([original, next])
@@ -34,6 +34,21 @@ struct CatalogPresentationTests {
         feed.reset(filter: .all, mode: .popular, sourceId: other.id)
         try await waitUntil { feed.works.first?.refs.first?.sourceId == other.id }
         #expect(feed.popularSourceName == other.name)
+    }
+
+    @Test func popularInterleavesNexusToonsAndMangaDexRankings() async throws {
+        let nexus = PresentationSource(id: "nexustoons")
+        let dex = PresentationSource(id: "mangadex")
+        let nexusItems = (0..<3).map { nexus.item("nexus-\($0)") }
+        let dexItems = (0..<3).map { dex.item("dex-\($0)") }
+        await nexus.responses.setPopular([nexusItems])
+        await dex.responses.setPopular([dexItems])
+        let feed = CatalogFeed(testSources: [dex, nexus])
+
+        feed.reset(filter: .all, mode: .popular)
+        try await waitUntil { feed.works.count == 6 && !feed.isLoading }
+        #expect(feed.totalSources == 2)
+        #expect(feed.works.map(\.id) == zip(nexusItems, dexItems).flatMap { [$0.id, $1.id] })
     }
 
     @Test func recentPublishesDatedWorksWhileAnUndatedSourceIsStillLoading() async throws {
