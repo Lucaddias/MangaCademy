@@ -197,8 +197,10 @@ struct NBRLiveBenchmark {
         let library = manifestLibrary.isEmpty ? Array(explored.prefix(6)) : manifestLibrary
 
         var synced: [String: [String: Date]] = [:]
+        // Obras recém-adicionadas: o app guarda só o total até a lista ser realmente usada.
+        let libraryAddedAt = Date()
         let p5 = await measure("5-atualizar-biblioteca") {
-            let result = await updateLibrary(library, synced: [:])
+            let result = await updateLibrary(library, synced: [:], addedAt: libraryAddedAt)
             synced = result.synced
             return result.workload
         }
@@ -214,7 +216,7 @@ struct NBRLiveBenchmark {
         phases.append(p6)
 
         let p7 = await measure("7-atualizar-biblioteca-de-novo") {
-            await updateLibrary(library, synced: synced).workload
+            await updateLibrary(library, synced: synced, addedAt: libraryAddedAt).workload
         }
         phases.append(p7)
 
@@ -581,7 +583,8 @@ struct NBRLiveBenchmark {
 
     private func updateLibrary(
         _ works: [UnifiedWork],
-        synced: [String: [String: Date]]
+        synced: [String: [String: Date]],
+        addedAt: Date? = nil
     ) async -> (workload: NBRPhaseWorkload, synced: [String: [String: Date]]) {
         let filter = self.filter
         let round = LibraryChapterRefresh.Round()
@@ -590,7 +593,8 @@ struct NBRLiveBenchmark {
                 let known = synced[work.id] ?? [:]
                 group.addTask {
                     let request = LibraryChapterRefresh.Request(
-                        work: work, preferredLanguage: "pt-BR", latestKnownUploads: known
+                        work: work, preferredLanguage: "pt-BR", latestKnownUploads: known,
+                        deferListSince: addedAt
                     )
                     return (work.id, await LibraryChapterRefresh.load(request, filter: filter, round: round))
                 }
@@ -609,6 +613,10 @@ struct NBRLiveBenchmark {
                     let ref = "\(chapter.sourceId):\(chapter.mangaRemoteUrl)"
                     let previous = history[id]?[ref] ?? .distantPast
                     history[id, default: [:]][ref] = max(previous, date)
+                }
+                if let deferred = state.deferredList, let date = deferred.summary.newestUpload {
+                    let previous = history[id]?[deferred.refId] ?? .distantPast
+                    history[id, default: [:]][deferred.refId] = max(previous, date)
                 }
             }
             return (loaded, failed, chapters, history)

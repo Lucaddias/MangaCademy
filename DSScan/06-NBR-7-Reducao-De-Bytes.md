@@ -64,11 +64,13 @@ Evidências brutas: `/tmp/nbr-results/baseline-pinned-saver{,-2,-3,-4}.json` e `
 - **Risco:** introduzir proxy público de terceiros faria o app depender de serviço não controlado e poderia expor URLs de capas a terceiros. Não implementado.
 - Investigação mais profunda em [07-Nexus-Capas-Viabilidade.md](07-Nexus-Capas-Viabilidade.md): o CDN tem `/mini/` pronto para avatares/cosméticos/ranks, mas nenhum preset serve `covers/`; pedido recomendado à Nexus é expor `coverMini` como já expõe `avatarMini` (simulação: 11,95 → 1,19 MB em 36 capas). `NexusToonsSource` já lê `coverMini` quando o campo aparecer e registra a miniatura via `CoverURLOptimizer.registerThumbnail`, mantendo a original como reserva — sem custo enquanto o campo não existe. Alternativa B (usar a miniatura do MangaDex em obras unificadas) tem teto −70%, mas troca a arte de ~13 capas e muda a amostra do benchmark — não aplicada sem decisão de produto.
 
-### NBR-7E — Atualização fria da biblioteca (P2, parcial)
-- **Onde:** `Sources/Services/LibraryChapterRefresh.swift:138-156`.
-- **Evidência:** com histórico, a lista recente custa ~7,2 KiB/obra (fase 7: −96,7%). Sem histórico (fase 5), ainda cai em `fetchDetails` cifrada da Nexus (~201 KiB/obra; −9% vs base).
-- **Correção:** mantido o comportamento atual de propósito: trocar a lista completa por "últimos 3" quando não há capítulos salvos esconderia capítulos antigos de uma obra recém-adicionada.
-- **Oportunidade:** separar "detectar capítulos novos" (busca barata) de "popular lista inicial" (detalhes) permitiria reduzir também a fase fria sem perder capítulos; exigiria mudar o contrato de `LibraryUpdater` e seus testes.
+### NBR-7E — Atualização fria da biblioteca (P2, corrigido pelo Opus 5.5)
+- **Onde:** `Sources/Services/LibraryChapterRefresh.swift`, `LibraryUpdater.swift`, `ChapterStore.swift`, `NexusToonsSource.swift` (cherry-pick `f34e530`, do commit `8ecd861` do agente).
+- **Problema:** sem histórico, cada obra caía em `fetchDetails` cifrada da Nexus (~201 KiB). Usar os 3 capítulos recentes como lista inicial esconderia os capítulos antigos — opção rejeitada.
+- **Correção:** a listagem da Nexus informa `chapterCount`. Detecção e preenchimento foram separados: obra recém-adicionada sem capítulos salvos e sem lançamento desde `favoriteAt` guarda só o total e o capítulo mais novo; a lista completa vem ao abrir/continuar/marcar lido/baixar ou quando há capítulo novo ou reconciliação de 7 dias. O benchmark passou a exercitar esse caminho (`deferListSince` nas fases 5 e 7).
+- **Efeito estimado pelo agente:** fase 5 de 1,18 MiB para ~43 KiB (−96%); ao adicionar/abrir uma obra, parte do custo é adiada, não eliminada (~201 KiB quando a lista completa é pedida).
+- **Correção colateral:** um sinal de "Recentes" de fonte secundária numa obra sem lista salva fazia os capítulos dela virarem a lista da obra, escondendo os da principal.
+- **Riscos:** obra adiada só mostra a lista offline depois de aberta uma vez com rede; total da fonte pode variar ligeiramente; "continuar"/"marcar lida" esperam o download sem indicador. `DSScan/08-Biblioteca-Fria-Viabilidade.md` detalha o desenho e os 15 testes novos.
 
 ## 4. Validação
 
