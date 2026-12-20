@@ -10,10 +10,14 @@ struct MihonReaderApp: App {
     private let store: (container: ModelContainer, didReset: Bool)
 
     init() {
+        ImageDiskStore.session = ImageDiskStore.makeSession(protocols: [InsecureRequestUpgrader.self])
         store = ModelStore.openRecovering()
         AppStore.container = store.container
         ImageDiskStore.shared.migrateLegacyCache()
         Self.trimImageCache()
+        // Já na abertura: os backups antigos saem de Documentos mesmo sem abrir a tela de backup.
+        _ = BackupManager.backupsDirectory
+        BackupManager.clearExports()
     }
 
     var body: some Scene {

@@ -122,7 +122,7 @@ public struct SourceRouterPolicy: Sendable {
         if isCancellation(error) { return false }
         if let httpError = error as? HTTPError {
             switch httpError {
-            case .blocked, .badURL, .parse:
+            case .blocked, .badURL, .parse, .insecure:
                 return false
             case .badStatus(let code):
                 return code == 408 || code == 429 || (500...599).contains(code)
@@ -614,7 +614,9 @@ public final class SourceRouter {
 
         let loadedCatalog = (definitions ?? SourceCatalogLoader.loadBundled().sources).filter { !$0.isNsfw }
         if let rawOverrides = defaults.dictionary(forKey: Self.overridesStorageKey) as? [String: String] {
-            self.lockedOverrides = rawOverrides
+            // Versões antigas aceitavam HTTP e IPs da rede local.
+            self.lockedOverrides = rawOverrides.compactMapValues(Self.migratedOverride)
+            if lockedOverrides != rawOverrides { defaults.set(lockedOverrides, forKey: Self.overridesStorageKey) }
         }
         if let data = defaults.data(forKey: Self.healthStorageKey),
            let decoded = try? JSONDecoder().decode([String: SourceHealthSnapshot].self, from: data) {
@@ -949,18 +951,50 @@ public final class SourceRouter {
         lock.withLock { lockedHealth[sourceId] ?? SourceHealthSnapshot() }
     }
 
+    /// O que fazer com um domínio digitado para uma fonte.
+    public enum BaseUrlOverrideDecision: Equatable, Sendable {
+        /// Host do catálogo (ou subdomínio dele): pode salvar.
+        case accepted
+        /// HTTPS e público, mas fora do catálogo: só com confirmação do usuário para este host.
+        case needsConfirmation(host: String)
+        /// Não é HTTPS, tem credenciais na URL ou aponta para a rede local.
+        case rejected
+    }
+
+    public func evaluateBaseUrlOverride(_ url: String) -> BaseUrlOverrideDecision {
+        // `encodedHost` mostra domínios com letras parecidas em punycode (`xn--…`).
+        guard let base = NetworkSecurity.normalizedBaseUrl(url),
+              let host = URLComponents(string: base)?.encodedHost?.lowercased() else { return .rejected }
+        return isCatalogHost(host) ? .accepted : .needsConfirmation(host: host)
+    }
+
+    private func isCatalogHost(_ host: String) -> Bool {
+        let known = lock.withLock { definitions }
+            .flatMap { [$0.baseUrl] + ($0.mirrors ?? []) }
+            .compactMap { URL(string: $0)?.host?.lowercased() }
+            .filter(NetworkSecurity.isPublicHost)
+            .map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+        return known.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// Override salvo por uma versão antiga: HTTP vira HTTPS e o que não é público some.
+    private static func migratedOverride(_ raw: String) -> String? {
+        URL(string: raw).flatMap(NetworkSecurity.secured).flatMap { NetworkSecurity.normalizedBaseUrl($0.absoluteString) }
+    }
+
+    /// Troca o domínio de uma fonte (`nil` ou vazio volta ao padrão). Um host fora do catálogo só é
+    /// aceito quando `confirmedHost` é o host que o usuário viu e confirmou.
     @discardableResult
-    public func setBaseUrlOverride(_ url: String?, for sourceId: String) -> Bool {
+    public func setBaseUrlOverride(_ url: String?, for sourceId: String, confirmedHost: String? = nil) -> Bool {
         let trimmed = url?.trimmed
         let normalizedOverride: String?
         if let trimmed, !trimmed.isEmpty {
-            guard let comps = URLComponents(string: trimmed),
-                  let scheme = comps.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https",
-                  let host = comps.host, !host.isEmpty else {
-                return false
+            switch evaluateBaseUrlOverride(trimmed) {
+            case .accepted: break
+            case .needsConfirmation(let host): guard host == confirmedHost else { return false }
+            case .rejected: return false
             }
-            normalizedOverride = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            normalizedOverride = NetworkSecurity.normalizedBaseUrl(trimmed)
         } else {
             normalizedOverride = nil
         }

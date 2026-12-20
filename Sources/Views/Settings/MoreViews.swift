@@ -79,7 +79,7 @@ struct SecurityAppearanceView: View {
             } header: {
                 Text("Segurança")
             } footer: {
-                Text("O modo anônimo (não gravar histórico) fica no menu do leitor.")
+                Text("Com qualquer uma das duas opções, o conteúdo fica coberto fora do app e a biblioteca sai da busca do iPhone. O modo anônimo (não gravar histórico) fica no menu do leitor.")
             }
         }
         .themedList()

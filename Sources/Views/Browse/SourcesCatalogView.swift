@@ -10,6 +10,14 @@ public struct SourcesCatalogView: View {
     @State private var editingDefinition: SourceDefinition?
     @State private var domainInput = ""
     @State private var invalidDomainAlert = false
+    @State private var unlistedDomain: UnlistedDomain?
+
+    /// Domínio fora do catálogo, à espera da confirmação do usuário.
+    private struct UnlistedDomain {
+        let source: SourceDefinition
+        let url: String
+        let host: String
+    }
 
     public init() {}
 
@@ -118,8 +126,15 @@ public struct SourcesCatalogView: View {
                 .keyboardType(.URL)
             Button("Salvar") {
                 guard let def = editingDefinition else { return }
-                if !router.setBaseUrlOverride(domainInput, for: def.id) {
-                    invalidDomainAlert = true
+                let url = domainInput.trimmed
+                if url.isEmpty {
+                    router.setBaseUrlOverride(nil, for: def.id)
+                } else {
+                    switch router.evaluateBaseUrlOverride(url) {
+                    case .accepted: router.setBaseUrlOverride(url, for: def.id)
+                    case .needsConfirmation(let host): unlistedDomain = UnlistedDomain(source: def, url: url, host: host)
+                    case .rejected: invalidDomainAlert = true
+                    }
                 }
                 editingDefinition = nil
             }
@@ -133,12 +148,24 @@ public struct SourcesCatalogView: View {
                 editingDefinition = nil
             }
         } message: {
-            Text("Informe a URL base completa (http:// ou https://) para usar um espelho ou domínio novo.")
+            Text("Informe a URL base completa (https://) para usar um espelho ou domínio novo.")
         }
         .alert("Domínio inválido", isPresented: $invalidDomainAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Use uma URL válida começando com http:// ou https://.")
+            Text("Use um endereço público começando com https://. Endereços http:// e da rede local não são aceitos.")
+        }
+        .alert(
+            "Domínio fora do catálogo",
+            isPresented: Binding(get: { unlistedDomain != nil }, set: { if !$0 { unlistedDomain = nil } }),
+            presenting: unlistedDomain
+        ) { domain in
+            Button("Usar este domínio", role: .destructive) {
+                router.setBaseUrlOverride(domain.url, for: domain.source.id, confirmedHost: domain.host)
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: { domain in
+            Text("Todos os pedidos de \(domain.source.name) vão para \(domain.host), que não é um endereço conhecido desta nem de outra fonte. Só continue se você confia nele.")
         }
         .diagnosticScreen("sources_catalog")
     }

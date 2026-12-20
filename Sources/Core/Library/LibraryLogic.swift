@@ -334,7 +334,7 @@ public struct ChapterListFlags: Equatable {
     public func displayName(_ chapter: SourceChapterItem) -> String {
         guard showNumber, chapter.chapterNumber >= 0 else { return chapter.name }
         let number = chapter.chapterNumber
-        let text = number.rounded() == number ? String(Int(number)) : String(format: "%g", number)
+        let text = Int(exactly: number).map(String.init) ?? String(format: "%g", number)
         return "Capítulo \(text)"
     }
 }

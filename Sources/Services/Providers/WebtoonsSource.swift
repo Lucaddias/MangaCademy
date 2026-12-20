@@ -107,7 +107,7 @@ public final class WebtoonsSource: ThemeSource, MangaSource {
             guard let link = episode.string("viewerLink") else { return nil }
             let title = Self.unescape(episode.string("episodeTitle") ?? "Episode \(index + 1)")
             let number = numbers[index]
-            let formatted = number.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(number)) : String(format: "%.2f", number)
+            let formatted = Int(exactly: number).map(String.init) ?? String(format: "%.2f", number)
             var name = "\(title) (ch. \(formatted))"
             if (episode["hasBgm"] as? Bool) == true { name += " ♫" }
             let date = (episode["exposureDateMillis"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }

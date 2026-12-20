@@ -212,4 +212,13 @@ final class NetworkUsageTaskDelegate: NSObject, URLSessionTaskDelegate, @uncheck
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         meter.record(metrics, category: category, host: task.originalRequest?.url?.host)
     }
+
+    /// Vale para toda requisição que passa pelo medidor. O delegate da tarefa tem prioridade sobre
+    /// o da sessão, então a recusa de redirecionar os serviços precisa estar aqui também.
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(NetworkSecurity.redirect(to: request, from: task.currentRequest?.url, category: category))
+    }
 }

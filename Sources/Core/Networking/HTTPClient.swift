@@ -5,6 +5,8 @@ public enum HTTPError: LocalizedError, Equatable, Sendable {
     case badStatus(Int)
     case blocked
     case parse(String)
+    /// Endereço fora das regras de `NetworkSecurity` (esquema ou host).
+    case insecure(String)
 
     public var errorDescription: String? {
         switch self {
@@ -12,6 +14,7 @@ public enum HTTPError: LocalizedError, Equatable, Sendable {
         case .badStatus(let code): return "O site respondeu com erro HTTP \(code)"
         case .blocked: return "O site bloqueou o acesso (proteção anti-bot/Cloudflare)"
         case .parse(let what): return "Não foi possível ler \(what)"
+        case .insecure(let host): return "Endereço recusado por segurança: \(host)"
         }
     }
 }
@@ -90,7 +93,10 @@ public final class HTTPClient {
         userAgent: String = HTTPClient.userAgentOverride ?? HTTPClient.browserUserAgent,
         category: NetworkCategory = .catalog
     ) async throws -> (Data, URL) {
-        guard let url = URL(string: urlString) else { throw HTTPError.badURL(urlString) }
+        guard let requested = URL(string: urlString) else { throw HTTPError.badURL(urlString) }
+        guard let url = NetworkSecurity.secured(requested) else {
+            throw HTTPError.insecure(requested.host ?? requested.scheme ?? urlString)
+        }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.httpBody = body

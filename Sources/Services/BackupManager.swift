@@ -152,18 +152,43 @@ final class BackupSettings {
 
 @MainActor
 enum BackupManager {
-    /// Preferências que vão no backup (as do app; nada do sistema).
-    static let preferencePrefixes = ["reader_", "library_", "update_", "chapter_", "download_", "catalog_", "incognito", "security_", "appearance_", "disabled_", "pinned_sources", "default_reader"]
-
-    private static func includesPreference(_ key: String) -> Bool {
-        key != "library_filter_tracked" && preferencePrefixes.contains(where: key.hasPrefix)
+    /// Pasta dos backups automáticos: privada do app (não aparece em Arquivos) e fora do backup do
+    /// iCloud, que já leva o banco. Os arquivos têm histórico, notas e capas.
+    static var backupsDirectory: URL {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = privateDirectory(support.appendingPathComponent("Backups", isDirectory: true))
+        let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        moveBackups(from: documents.appendingPathComponent("Backups", isDirectory: true), to: dir)
+        return dir
     }
 
-    static var backupsDirectory: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Backups", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    /// Só precisa estar legível com a tela bloqueada porque o backup automático roda em segundo plano.
+    private static let fileProtection = FileProtectionType.completeUntilFirstUserAuthentication
+
+    static func privateDirectory(_ url: URL) -> URL {
+        var dir = url
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: fileProtection])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
         return dir
+    }
+
+    /// Traz os backups que versões antigas deixaram em Documentos. Só mexe nos `.mcbackup`.
+    static func moveBackups(from old: URL, to new: URL) {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: old, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension == "mcbackup" {
+            var target = new.appendingPathComponent(file.lastPathComponent)
+            if fm.fileExists(atPath: target.path) {
+                let name = file.deletingPathExtension().lastPathComponent
+                target = new.appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8)).mcbackup")
+            }
+            guard (try? fm.moveItem(at: file, to: target)) != nil else { continue }
+            try? fm.setAttributes([.protectionKey: fileProtection], ofItemAtPath: target.path)
+        }
+        if (try? fm.contentsOfDirectory(atPath: old.path))?.isEmpty == true { try? fm.removeItem(at: old) }
     }
 
     static func makeBackup(context: ModelContext, defaults: UserDefaults = .standard) -> AppBackup {
@@ -209,8 +234,10 @@ enum BackupManager {
                 sourceId: $0.sourceId, chapterRemoteUrl: $0.chapterRemoteUrl, mangaRemoteUrl: $0.mangaRemoteUrl, timeRead: $0.timeRead
             )
         }
-        for (key, value) in defaults.dictionaryRepresentation() where includesPreference(key) {
-            if let pref = BackupPreference(value) { backup.preferences[key] = pref }
+        for key in BackupPreferences.rules.keys {
+            if let pref = defaults.object(forKey: key).flatMap(BackupPreference.init), BackupPreferences.accepts(key, pref) {
+                backup.preferences[key] = pref
+            }
         }
         return backup
     }
@@ -224,17 +251,39 @@ enum BackupManager {
         )
     }
 
-    static func encode(_ backup: AppBackup) throws -> Data {
+    /// Nunca gera um arquivo que o próprio app recusaria ler: se passar do limite, vai sem as capas
+    /// personalizadas, que são quase todo o tamanho de um backup grande.
+    nonisolated static func encode(
+        _ backup: AppBackup, fileLimit: Int = BackupLimits.maxFileBytes, inflatedLimit: Int = BackupLimits.maxInflatedBytes
+    ) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
-        return try Gzip.compress(encoder.encode(backup))
+        func file(_ backup: AppBackup) throws -> Data? {
+            let json = try encoder.encode(backup)
+            guard json.count <= inflatedLimit else { return nil }
+            let data = try Gzip.compress(json)
+            return data.count <= fileLimit ? data : nil
+        }
+        if let data = try file(backup) { return data }
+        var light = backup
+        for index in light.mangas.indices { light.mangas[index].customCover = nil }
+        guard let data = try file(light) else { throw BackupError.tooLarge }
+        return data
     }
 
-    static func decode(_ data: Data) throws -> AppBackup {
+    nonisolated static func decode(_ data: Data) throws -> AppBackup {
+        guard data.count <= BackupLimits.maxFileBytes else { throw BackupError.tooLarge }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         let raw = Gzip.isGzip(data) ? try Gzip.decompress(data) : data
-        return try decoder.decode(AppBackup.self, from: raw)
+        let backup: AppBackup
+        do {
+            backup = try decoder.decode(AppBackup.self, from: raw)
+        } catch {
+            throw BackupError.corrupted
+        }
+        try backup.checkCounts()
+        return backup
     }
 
     static func fileName(date: Date = Date()) -> String {
@@ -245,19 +294,34 @@ enum BackupManager {
 
     /// Cria o arquivo de backup numa pasta temporária (para compartilhar/exportar).
     static func writeBackupFile(context: ModelContext) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName())
-        try encode(makeBackup(context: context)).write(to: url, options: .atomic)
+        try writeExport(encode(makeBackup(context: context)), name: fileName())
+    }
+
+    private static var exportsDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+    }
+
+    /// Apaga as exportações anteriores: o destino já tem a cópia dele, e a daqui não serve mais.
+    static func clearExports() {
+        try? FileManager.default.removeItem(at: exportsDirectory)
+    }
+
+    static func writeExport(_ data: Data, name: String) throws -> URL {
+        clearExports()
+        let url = privateDirectory(exportsDirectory).appendingPathComponent(name)
+        // `UnlessOpen`: quem já está copiando (AirDrop) termina mesmo se a tela bloquear.
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
         return url
     }
 
-    /// Backup automático em Documentos/Backups (visível no app Arquivos), mantendo os mais recentes.
+    /// Backup automático na pasta privada do app, mantendo os mais recentes.
     @discardableResult
     static func writeAutomaticBackup(context: ModelContext) throws -> URL {
         let dir = backupsDirectory
         let url = dir.appendingPathComponent(fileName())
-        try encode(makeBackup(context: context)).write(to: url, options: .atomic)
+        try encode(makeBackup(context: context)).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         BackupSettings.shared.lastAutomatic = Date()
-        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "mcbackup" }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
         for old in files.dropFirst(max(BackupSettings.shared.keepCount, 1)) {
@@ -284,7 +348,7 @@ enum BackupManager {
             }
         }
 
-        for item in backup.mangas {
+        for item in backup.mangas.lazy.map({ $0.sanitized() }) {
             let id = item.id
             var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == id })
             descriptor.fetchLimit = 1
@@ -327,7 +391,7 @@ enum BackupManager {
             ChapterStore.refreshStats(manga: manga, records: ChapterStore.records(mangaId: manga.id, context: context))
         }
 
-        for entry in backup.history {
+        for entry in backup.history.lazy.compactMap({ $0.sanitized() }) {
             let chapterId = entry.chapterId
             var descriptor = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.id == chapterId })
             descriptor.fetchLimit = 1
@@ -349,7 +413,7 @@ enum BackupManager {
             }
         }
 
-        for (key, pref) in backup.preferences where includesPreference(key) {
+        for (key, pref) in backup.preferences where BackupPreferences.accepts(key, pref) {
             defaults.set(pref.value, forKey: key)
         }
         try? context.save()
@@ -468,14 +532,22 @@ enum MihonBackupImporter {
     }
 
     static func parse(_ data: Data) throws -> Backup {
+        guard data.count <= BackupLimits.maxFileBytes else { throw BackupError.tooLarge }
         let raw = Gzip.isGzip(data) ? try Gzip.decompress(data) : data
         var backup = Backup()
+        // Um campo vazio ocupa 2 bytes no arquivo e centenas na memória: conta enquanto lê.
+        var chapters = 0, histories = 0
         var reader = ProtoReader(raw)
         while let (field, value) = try reader.next() {
             switch (field, value) {
-            case (1, .bytes(let bytes)): backup.mangas.append(try parseManga(bytes))
-            case (2, .bytes(let bytes)): backup.categories.append(try parseCategory(bytes))
+            case (1, .bytes(let bytes)):
+                try check(backup.mangas.count, under: BackupLimits.maxMangas)
+                backup.mangas.append(try parseManga(bytes, chapters: &chapters, histories: &histories))
+            case (2, .bytes(let bytes)):
+                try check(backup.categories.count, under: BackupLimits.maxCategories)
+                backup.categories.append(try parseCategory(bytes))
             case (101, .bytes(let bytes)):
+                try check(backup.sourceNames.count, under: BackupLimits.maxMangas)
                 var r = ProtoReader(bytes)
                 var name = "", id: Int64 = 0
                 while let (f, v) = try r.next() {
@@ -494,7 +566,11 @@ enum MihonBackupImporter {
         return ""
     }
 
-    private static func parseManga(_ data: Data) throws -> Manga {
+    private static func check(_ count: Int, under limit: Int) throws {
+        guard count < limit else { throw BackupError.tooManyItems }
+    }
+
+    private static func parseManga(_ data: ArraySlice<UInt8>, chapters: inout Int, histories: inout Int) throws -> Manga {
         var m = Manga()
         var r = ProtoReader(data)
         while let (f, v) = try r.next() {
@@ -505,15 +581,31 @@ enum MihonBackupImporter {
             case 4: m.artist = string(v)
             case 5: m.author = string(v)
             case 6: m.description = string(v)
-            case 7: m.genres.append(string(v))
+            case 7:
+                try check(m.genres.count, under: BackupLimits.maxListItems)
+                m.genres.append(string(v))
             case 8: m.status = Int(v.int64)
             case 9: m.thumbnailUrl = string(v)
             case 13: m.dateAdded = v.int64
-            case 16: if case .bytes(let b) = v { m.chapters.append(try parseChapter(b)) }
-            case 17: m.categories += v.packedVarints
+            case 16:
+                if case .bytes(let b) = v {
+                    try check(chapters, under: BackupLimits.maxChapters)
+                    chapters += 1
+                    m.chapters.append(try parseChapter(b))
+                }
+            case 17:
+                m.categories += v.packedVarints(limit: BackupLimits.maxListItems)
+                try check(m.categories.count, under: BackupLimits.maxListItems)
             case 100: m.favorite = v.int64 != 0
-            case 104: if case .bytes(let b) = v { m.history.append(try parseHistory(b)) }
-            case 108: m.excludedScanlators.append(string(v))
+            case 104:
+                if case .bytes(let b) = v {
+                    try check(histories, under: BackupLimits.maxHistory)
+                    histories += 1
+                    m.history.append(try parseHistory(b))
+                }
+            case 108:
+                try check(m.excludedScanlators.count, under: BackupLimits.maxListItems)
+                m.excludedScanlators.append(string(v))
             case 110: m.notes = string(v)
             default: break
             }
@@ -521,7 +613,7 @@ enum MihonBackupImporter {
         return m
     }
 
-    private static func parseChapter(_ data: Data) throws -> Chapter {
+    private static func parseChapter(_ data: ArraySlice<UInt8>) throws -> Chapter {
         var c = Chapter()
         var r = ProtoReader(data)
         while let (f, v) = try r.next() {
@@ -542,7 +634,7 @@ enum MihonBackupImporter {
         return c
     }
 
-    private static func parseCategory(_ data: Data) throws -> Category {
+    private static func parseCategory(_ data: ArraySlice<UInt8>) throws -> Category {
         var c = Category()
         var r = ProtoReader(data)
         while let (f, v) = try r.next() {
@@ -556,7 +648,7 @@ enum MihonBackupImporter {
         return c
     }
 
-    private static func parseHistory(_ data: Data) throws -> History {
+    private static func parseHistory(_ data: ArraySlice<UInt8>) throws -> History {
         var h = History()
         var r = ProtoReader(data)
         while let (f, v) = try r.next() {
@@ -593,11 +685,11 @@ enum MihonBackupImporter {
                 let url = sourceId == "mangadex" ? mangaDexId(chapter.url) : chapter.url
                 return AppBackup.BackupChapter(
                     remoteUrl: url, name: chapter.name, scanlator: chapter.scanlator?.isEmpty == true ? nil : chapter.scanlator,
-                    chapterNumber: Double(chapter.chapterNumber), uploadDate: date(chapter.dateUpload),
-                    orderIndex: Int(chapter.sourceOrder), sourceId: sourceId, language: language, mangaRemoteUrl: mangaUrl,
+                    chapterNumber: BackupValue.chapterNumber(Double(chapter.chapterNumber)), uploadDate: date(chapter.dateUpload),
+                    orderIndex: BackupValue.count(chapter.sourceOrder), sourceId: sourceId, language: language, mangaRemoteUrl: mangaUrl,
                     isRead: chapter.read, isBookmarked: chapter.bookmark,
                     // No Mihon a página é contada de 0.
-                    lastPageRead: chapter.read ? 0 : (chapter.lastPageRead > 0 ? Int(chapter.lastPageRead) + 1 : 0),
+                    lastPageRead: chapter.read ? 0 : (chapter.lastPageRead > 0 ? BackupValue.count(chapter.lastPageRead) + 1 : 0),
                     totalPages: 0, lastReadDate: nil, dateFetch: date(chapter.dateFetch) ?? date(manga.dateAdded)
                 )
             }
@@ -614,8 +706,9 @@ enum MihonBackupImporter {
                 orientation: nil, chapterFlags: 0, excludedScanlators: manga.excludedScanlators, preferredSourceId: nil,
                 notes: manga.notes, customCover: nil, chapters: chapters
             ))
+            let chaptersByUrl = Dictionary(chapters.map { ($0.remoteUrl, $0) }, uniquingKeysWith: { first, _ in first })
             for entry in manga.history {
-                guard let chapter = chapters.first(where: { $0.remoteUrl == (sourceId == "mangadex" ? mangaDexId(entry.url) : entry.url) }),
+                guard let chapter = chaptersByUrl[sourceId == "mangadex" ? mangaDexId(entry.url) : entry.url],
                       let readAt = date(entry.lastRead) else { continue }
                 result.history.append(AppBackup.BackupHistory(
                     mangaId: mangaId, chapterId: storageId(mangaId, sourceId, chapter.remoteUrl), mangaTitle: manga.title,
@@ -661,7 +754,8 @@ enum ProtoValue {
     case varint(UInt64)
     case fixed64(UInt64)
     case fixed32(UInt32)
-    case bytes(Data)
+    /// Trecho do arquivo, sem copiar.
+    case bytes(ArraySlice<UInt8>)
 
     var int64: Int64 {
         switch self {
@@ -678,30 +772,34 @@ enum ProtoValue {
     }
 
     /// Lista de números: um por campo ou empacotada num campo só.
-    var packedVarints: [Int64] {
+    func packedVarints(limit: Int) -> [Int64] {
         guard case .bytes(let data) = self else { return [int64] }
         var reader = ProtoReader(data)
         var values: [Int64] = []
-        while let value = try? reader.readVarint() { values.append(Int64(bitPattern: value)) }
+        while values.count < limit, let value = try? reader.readVarint() { values.append(Int64(bitPattern: value)) }
         return values
     }
 }
 
 struct ProtoReader {
-    enum Failure: Error { case truncated, badWireType(Int) }
+    private let data: ArraySlice<UInt8>
+    private var index: Int
 
-    private let data: [UInt8]
-    private var index = 0
+    init(_ data: ArraySlice<UInt8>) {
+        self.data = data
+        index = data.startIndex
+    }
 
-    init(_ data: Data) { self.data = [UInt8](data) }
+    init(_ data: Data) { self.init([UInt8](data)[...]) }
 
-    var isAtEnd: Bool { index >= data.count }
+    var isAtEnd: Bool { index >= data.endIndex }
+    private var remaining: Int { data.endIndex - index }
 
     mutating func readVarint() throws -> UInt64 {
         var result: UInt64 = 0
         var shift: UInt64 = 0
         while true {
-            guard index < data.count, shift < 64 else { throw Failure.truncated }
+            guard index < data.endIndex, shift < 64 else { throw BackupError.corrupted }
             let byte = data[index]
             index += 1
             result |= UInt64(byte & 0x7F) << shift
@@ -718,78 +816,24 @@ struct ProtoReader {
         switch Int(key & 7) {
         case 0: return (field, .varint(try readVarint()))
         case 1:
-            guard index + 8 <= data.count else { throw Failure.truncated }
+            guard remaining >= 8 else { throw BackupError.corrupted }
             var value: UInt64 = 0
             for i in 0..<8 { value |= UInt64(data[index + i]) << (8 * UInt64(i)) }
             index += 8
             return (field, .fixed64(value))
         case 2:
-            let length = Int(try readVarint())
-            guard length >= 0, index + length <= data.count else { throw Failure.truncated }
-            let bytes = Data(data[index..<(index + length)])
+            guard let length = Int(exactly: try readVarint()), length <= remaining else { throw BackupError.corrupted }
+            let bytes = data[index..<(index + length)]
             index += length
             return (field, .bytes(bytes))
         case 5:
-            guard index + 4 <= data.count else { throw Failure.truncated }
+            guard remaining >= 4 else { throw BackupError.corrupted }
             var value: UInt32 = 0
             for i in 0..<4 { value |= UInt32(data[index + i]) << (8 * UInt32(i)) }
             index += 4
             return (field, .fixed32(value))
-        case let type:
-            throw Failure.badWireType(type)
+        default:
+            throw BackupError.corrupted
         }
-    }
-}
-
-// MARK: - Gzip
-
-/// Gzip com o deflate do sistema (`NSData.compressed(using: .zlib)` é deflate puro).
-enum Gzip {
-    enum Failure: Error { case invalid }
-
-    static func isGzip(_ data: Data) -> Bool {
-        data.count > 18 && data[data.startIndex] == 0x1F && data[data.startIndex + 1] == 0x8B
-    }
-
-    static func compress(_ data: Data) throws -> Data {
-        let deflated = try (data as NSData).compressed(using: .zlib) as Data
-        var out = Data([0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xFF])
-        out.append(deflated)
-        var crc = CRC32.checksum(data).littleEndian
-        var size = UInt32(truncatingIfNeeded: data.count).littleEndian
-        withUnsafeBytes(of: &crc) { out.append(contentsOf: $0) }
-        withUnsafeBytes(of: &size) { out.append(contentsOf: $0) }
-        return out
-    }
-
-    static func decompress(_ data: Data) throws -> Data {
-        let bytes = [UInt8](data)
-        guard isGzip(data), bytes[2] == 8 else { throw Failure.invalid }
-        let flags = bytes[3]
-        var index = 10
-        if flags & 0x04 != 0 { // FEXTRA
-            guard index + 2 <= bytes.count else { throw Failure.invalid }
-            index += 2 + Int(bytes[index]) | Int(bytes[index + 1]) << 8
-        }
-        if flags & 0x08 != 0 { while index < bytes.count && bytes[index] != 0 { index += 1 }; index += 1 } // FNAME
-        if flags & 0x10 != 0 { while index < bytes.count && bytes[index] != 0 { index += 1 }; index += 1 } // FCOMMENT
-        if flags & 0x02 != 0 { index += 2 } // FHCRC
-        guard index < bytes.count - 8 else { throw Failure.invalid }
-        let body = Data(bytes[index..<(bytes.count - 8)])
-        return try (body as NSData).decompressed(using: .zlib) as Data
-    }
-}
-
-enum CRC32 {
-    private static let table: [UInt32] = (0..<256).map { i -> UInt32 in
-        var c = UInt32(i)
-        for _ in 0..<8 { c = c & 1 != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }
-        return c
-    }
-
-    static func checksum(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data { crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
-        return crc ^ 0xFFFFFFFF
     }
 }

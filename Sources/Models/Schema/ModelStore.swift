@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftData
 
 /// Etapas de migração entre as versões do banco, em ordem.
@@ -33,7 +34,9 @@ public enum ModelStore {
         do {
             return (try open(url: url), false)
         } catch {
-            print("[ModelStore] Falha ao abrir o banco: \(error)")
+            // O erro traz o caminho do banco: fica oculto nos registros do sistema.
+            Logger(subsystem: "com.lucadias.MihonReader", category: "store")
+                .error("Falha ao abrir o banco: \(String(describing: error), privacy: .private)")
         }
         moveAside(configuration(url: url).url)
         if let container = try? open(url: url) {
@@ -41,7 +44,12 @@ public enum ModelStore {
         }
         // Último recurso: o app funciona nesta sessão, mas sem salvar nada.
         let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        return (try! ModelContainer(for: schema, configurations: memory), true)
+        guard let container = try? ModelContainer(for: schema, configurations: memory) else {
+            // Em memória não há arquivo para falhar: só um esquema inválido chega aqui, e aí
+            // nenhuma tela funcionaria. A mensagem é fixa, sem dados do aparelho.
+            fatalError("Esquema do banco inválido")
+        }
+        return (container, true)
     }
 
     private static func configuration(url: URL?) -> ModelConfiguration {

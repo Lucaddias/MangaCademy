@@ -23,6 +23,7 @@ struct BackupView: View {
                     importing = true
                 }
                 .diagnosticControl("backup_import")
+                .disabled(model.isReading)
             } footer: {
                 Text("Restaurar mescla com o que já existe: fica o maior progresso de cada capítulo. Aceita backups do MangaCademy (.mcbackup) e do Mihon/Tachiyomi (.tachibk).")
             }
@@ -45,14 +46,20 @@ struct BackupView: View {
                 ForEach(model.automaticBackups, id: \.self) { url in
                     Button(url.deletingPathExtension().lastPathComponent) {
                         OperationalDiagnostics.shared.activate("backup_open_local")
-                        model.load(url)
+                        Task { await model.load(url) }
                     }
                     .diagnosticControl("backup_open_local")
+                    .swipeActions {
+                        Button("Compartilhar", systemImage: "square.and.arrow.up") { model.share(url) }
+                    }
+                    .contextMenu {
+                        Button("Compartilhar", systemImage: "square.and.arrow.up") { model.share(url) }
+                    }
                 }
             } header: {
                 Text("Automático")
             } footer: {
-                Text("Salvos em Arquivos › No meu iPhone › MangaCademy › Backups.")
+                Text("Ficam guardados só no app, fora do app Arquivos e do iCloud. Para levar um para outro lugar, deslize para o lado e toque em Compartilhar.")
             }
 
             Section("Exportar") {
@@ -69,7 +76,7 @@ struct BackupView: View {
         .onAppear(perform: model.refreshList)
         .sheet(item: $model.shareItem) { ShareSheet(items: [$0.url]) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
-            if case .success(let url) = result { model.load(url) }
+            if case .success(let url) = result { Task { await model.load(url) } }
         }
         .confirmationDialog("Restaurar backup?", isPresented: Binding(get: { model.pending != nil }, set: { if !$0 { model.pending = nil } }), titleVisibility: .visible, presenting: model.pending) { item in
             Button("Restaurar \(item.backup.mangas.count) obras") {
@@ -84,6 +91,7 @@ struct BackupView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .overlay { if model.isReading { ProgressView() } }
         .diagnosticScreen("backup")
     }
 

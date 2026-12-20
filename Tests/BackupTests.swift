@@ -37,13 +37,13 @@ struct BackupTests {
         source.insert(MangaCategory(id: "c", name: "Lendo", order: 0))
         manga.categoryIds = ["c"]
         let defaults = isolatedDefaults()
-        defaults.set(3, forKey: "reader_mode")
+        defaults.set(3, forKey: "reader_default_mode")
         defaults.set("x", forKey: "unrelated_key")
         try source.save()
 
         let data = try BackupManager.encode(BackupManager.makeBackup(context: source, defaults: defaults))
         let backup = try BackupManager.decode(data)
-        #expect(backup.preferences["reader_mode"] == .int(3))
+        #expect(backup.preferences["reader_default_mode"] == .int(3))
         #expect(backup.preferences["unrelated_key"] == nil)
 
         // Destino já tem a obra, com menos progresso num capítulo e mais em outro.
