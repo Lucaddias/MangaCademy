@@ -70,6 +70,22 @@ public enum CoverURLOptimizer {
             items.append(URLQueryItem(name: "w", value: "\(targetWidth)"))
             components.queryItems = items
 
+        // Asura Scans: o CDN (Cloudflare) tem Image Resizing ligado. A original é WebP de ~100–300 KB
+        // (ou GIF animado de vários MB); a 360 px vira ~20–50 KB. `anim=false` fica só no primeiro
+        // quadro, que é o que a grade e a impressão digital mostram.
+        case host == "cdn.asurascans.com":
+            guard path.hasPrefix("/asura-images/covers/"),
+                  components.percentEncodedQuery?.nilIfEmpty == nil else { return nil }
+            let options = "width=\(targetWidth),quality=75,format=auto,anim=false"
+            components.percentEncodedPath = "/cdn-cgi/image/\(options)\(path)"
+
+        // GlobalComix: a capa grande (540 px) vira `_medium.webp` (400 px, ~35% menos bytes) no
+        // mesmo caminho; o CDN redireciona as duas para a mesma transformação interna.
+        case host == "globalcomix.com":
+            let largeSuffix = "_large.webp"
+            guard path.hasPrefix("/img/processed/comic-cover/"), path.hasSuffix(largeSuffix) else { return nil }
+            components.percentEncodedPath = String(path.dropLast(largeSuffix.count)) + "_medium.webp"
+
         default:
             return nil
         }
