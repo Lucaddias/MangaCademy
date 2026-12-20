@@ -172,6 +172,14 @@ struct CoverURLOptimizerTests {
         #expect(CoverURLOptimizer.rewrite(photon + "?resize=285,425") == nil)
     }
 
+    @Test func catalogCanDeclareTheThumbnailWhenTheSourceOffersOne() {
+        let original = "https://nxthumb.invalid/covers/capa.png"
+        let mini = "https://nxthumb.invalid/mini/c360/covers/capa.webp"
+        CoverURLOptimizer.registerThumbnail(mini, for: original)
+        #expect(CoverURLOptimizer.thumbnail(for: original) == mini)
+        #expect(CoverURLOptimizer.thumbnail(for: "https://nxthumb.invalid/covers/outra.png") == nil)
+    }
+
     @Test func asuraUsesCloudflareResizingForCoversOnly() {
         let base = "https://cdn.asurascans.com/asura-images/covers/damn-reincarnation.d3e33a"
         let resized = "https://cdn.asurascans.com/cdn-cgi/image/width=360,quality=75,format=auto,anim=false"

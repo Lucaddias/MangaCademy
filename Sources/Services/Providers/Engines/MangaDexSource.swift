@@ -315,12 +315,15 @@ public final class MangaDexSource: LanguageScopedSource {
         // Economia de dados. Só vale se a lista bate página a página com a original.
         let saver = chapter["dataSaver"] as? [String] ?? []
         let hasSaver = saver.count == files.count
-        return files.enumerated().map { index, file in
+        let pages = files.enumerated().map { index, file in
             SourcePageItem(
                 pageNumber: index + 1,
                 imageUrl: "\(server)/data/\(hash)/\(file)",
                 dataSaverUrl: hasSaver ? "\(server)/data-saver/\(hash)/\(saver[index])" : nil
             )
         }
+        // O leitor pode pedir a leve sem perder a original quando ela tiver mais pixels.
+        for page in pages { PageDataSaver.register(original: page.imageUrl, saver: page.dataSaverUrl) }
+        return pages
     }
 }

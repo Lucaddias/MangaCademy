@@ -100,7 +100,16 @@ extension ImageCache {
         let key = NSString(string: "\(urlString)#\(maxPixelWidth)#\(cropBorders)")
         if let box = Self.displayCache.object(forKey: key) { return box.value }
         // A página que saiu da tela antes de chegar desiste do download (se ninguém mais o espera).
-        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true) else { return nil }
+        guard var data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true) else { return nil }
+        // A variante leve do MangaDex é limitada a 1080 px. Se a tela pede mais pixels do que ela
+        // tem, baixa a original uma vez e lembra o capítulo para não repetir o desperdício.
+        if let original = PageDataSaver.original(for: urlString),
+           let width = Self.pixelWidth(data), width >= PageDataSaver.maxSaverWidth,
+           maxPixelWidth > width,
+           let full = await ImageDiskStore.shared.fetch(urlString: original, referer: referer, cancellable: true) {
+            PageDataSaver.markHighResolution(original)
+            data = full
+        }
         let result = await Task.detached(priority: .userInitiated) {
             Self.decode(data, maxPixelWidth: maxPixelWidth, cropBorders: cropBorders)
         }.value
@@ -115,6 +124,13 @@ extension ImageCache {
     /// download, salvo se outra tela ainda espera pela mesma imagem.
     public func prefetch(urlString: String, referer: String?) async {
         _ = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true)
+    }
+
+    /// Largura da imagem já baixada, sem decodificar os pixels (usada para decidir o upgrade).
+    nonisolated static func pixelWidth(_ data: Data) -> Int? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        return properties[kCGImagePropertyPixelWidth] as? Int
     }
 
     nonisolated static func decode(_ data: Data, maxPixelWidth: Int, cropBorders: Bool) -> ReaderImage? {

@@ -35,6 +35,12 @@ public final class NexusToonsSource: MangaSource {
     private func list(_ url: String) async throws -> SourceMangaPage {
         guard let json = try await http.json(url, headers: headers) as? [String: Any] else { return .empty }
         let rawItems = json.array("data")
+        // Quando a Nexus expuser `coverMini` (como já expõe `avatarMini`), a grade passa a usar
+        // essa miniatura sem mudar a capa original guardada no cache. Hoje o campo não existe.
+        for item in rawItems {
+            guard let cover = item.string("coverImage"), let mini = item.string("coverMini") else { continue }
+            CoverURLOptimizer.registerThumbnail(mini, for: cover)
+        }
         let items: [SourceMangaItem] = rawItems.compactMap { item in
             guard let slug = item.string("slug"), let title = item.string("title") else { return nil }
             let genres = Self.genres(item)
@@ -112,6 +118,9 @@ public final class NexusToonsSource: MangaSource {
             manga = envelope
         }
 
+        if let cover = manga.string("coverImage"), let mini = manga.string("coverMini") {
+            CoverURLOptimizer.registerThumbnail(mini, for: cover)
+        }
         let genres = Self.genres(manga)
         let detail = SourceMangaDetail(
             remoteUrl: remoteUrl,

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import MihonReader
 
 /// NBR-5: pré-carga do leitor que não gasta bytes com o que ninguém vai ver.
@@ -167,6 +168,64 @@ struct ReaderPreloadTests {
             defaultReferer: nil
         )
         #expect(normalized.first?.dataSaverUrl == "https://a.invalid/data-saver/h/1.jpg")
+    }
+
+    // MARK: - Variante leve com proteção de resolução
+
+    @Test func pageDataSaverKeepsTheMappingAndRemembersHighResolution() {
+        PageDataSaver.reset()
+        defer { PageDataSaver.reset() }
+        let original = "https://node-a.mangadex.network/data/hash1/1-a.jpg"
+        let saver = "https://node-a.mangadex.network/data-saver/hash1/1-a-s.jpg"
+        PageDataSaver.register(original: original, saver: saver)
+        #expect(PageDataSaver.saver(for: original) == saver)
+        #expect(PageDataSaver.original(for: saver) == original)
+        #expect(!PageDataSaver.isHighResolution(original))
+
+        PageDataSaver.markHighResolution(original)
+        #expect(PageDataSaver.isHighResolution(original))
+        PageDataSaver.unregister(original: original)
+        #expect(PageDataSaver.saver(for: original) == nil)
+        #expect(PageDataSaver.original(for: saver) == nil)
+    }
+
+    @Test func pixelWidthReadsMetadataWithoutDecoding() {
+        let size = CGSize(width: 1080, height: 1600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor.systemIndigo.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+        }.pngData()!
+        #expect(ImageCache.pixelWidth(data) == 1080)
+        #expect(ImageCache.pixelWidth(Data([0xAB, 0xCD])) == nil)
+    }
+
+    /// Depois que um capítulo é marcado como alta resolução, o leitor não volta a pedir a leve:
+    /// evita baixar a variante que seria descartada pelo upgrade.
+    @Test @MainActor func highResolutionChapterSkipsTheLightweightVariant() async throws {
+        let stub = SlowImageStub.begin(fullSize: 1000, saverSize: 1000, chunkDelay: 0)
+        defer {
+            stub.end()
+            PageDataSaver.reset()
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowImageProtocol.self] + (config.protocolClasses ?? [])
+        let source = MangaDexSource(http: HTTPClient(configuration: config), api: stub.url(""))
+        let chapter = SourceChapterItem(
+            remoteUrl: "chapter-1", name: "Capítulo 1", chapterNumber: 1, orderIndex: 0,
+            sourceId: source.id, mangaRemoteUrl: "/manga/1"
+        )
+        let first = try await ChapterPageProvider.pages(for: chapter, mangaId: "nbr5-\(stub.token)-a", dataSaver: true, source: source)
+        #expect(first.count == 3)
+        #expect(first.allSatisfy { $0.imageUrl.contains("/data-saver/") })
+        // O stub usa host `.invalid`; o mapeamento real é testado acima com host MangaDex@Home.
+        let original = first[0].imageUrl
+            .replacingOccurrences(of: "/data-saver/", with: "/data/")
+            .replacingOccurrences(of: "-s.jpg", with: ".jpg")
+        PageDataSaver.markHighResolution(original)
+        let second = try await ChapterPageProvider.pages(for: chapter, mangaId: "nbr5-\(stub.token)-b", dataSaver: true, source: source)
+        #expect(second.allSatisfy { $0.imageUrl.contains("/data/") && !$0.imageUrl.contains("/data-saver/") })
     }
 
     // MARK: - Reaproveitamento sem rede
