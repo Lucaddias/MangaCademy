@@ -98,6 +98,24 @@ public struct SourceMangaDetail: Sendable {
     }
 }
 
+/// O que a listagem da fonte conta sobre os capítulos de uma obra sem trazer a lista.
+public struct SourceChapterSummary: Hashable, Sendable {
+    /// Total de capítulos que a fonte declara ter.
+    public let chapterCount: Int
+    /// Capítulo mais novo, no mesmo formato de "Recentes" (`SourceMangaItem.latestChapterName`).
+    public let latestChapterName: String?
+    public let latestChapterDate: Date?
+    /// Envio mais novo entre tudo o que a listagem informa.
+    public let newestUpload: Date?
+
+    public init(chapterCount: Int, latestChapterName: String?, latestChapterDate: Date?, newestUpload: Date? = nil) {
+        self.chapterCount = chapterCount
+        self.latestChapterName = latestChapterName
+        self.latestChapterDate = latestChapterDate
+        self.newestUpload = [latestChapterDate, newestUpload].compactMap { $0 }.max()
+    }
+}
+
 public struct SourceChapterItem: Identifiable, Hashable, Sendable {
     public var id: String { "\(sourceId):\(remoteUrl)" }
     public let remoteUrl: String

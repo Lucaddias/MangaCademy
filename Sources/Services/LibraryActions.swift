@@ -38,7 +38,8 @@ enum LibraryActions {
         return false
     }
 
-    /// Adiciona direto do catálogo (toque longo). Os capítulos vêm na atualização seguinte.
+    /// Adiciona direto do catálogo (toque longo). A atualização seguinte traz os capítulos, ou só o
+    /// total quando a fonte o informa (a lista completa vem ao abrir a obra).
     static func add(_ work: UnifiedWork, context: ModelContext, categories: [MangaCategory]) {
         guard let ref = work.refs.first else { return }
         let manga: Manga

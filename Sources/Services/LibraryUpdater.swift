@@ -428,10 +428,17 @@ final class LibraryUpdater {
         } else {
             errors.removeAll { $0.sourceId == nil }
         }
+        let container = context.container
+        let refreshMetadata = settings.refreshMetadata
+        let listStates = await Self.chapterListStates(container: container, mangaIds: list.map(\.id))
         var snapshots = list.compactMap { manga -> UpdateSnapshot? in
             guard var snapshot = initialSnapshots[manga.id] else { return nil }
             snapshot.signals = signalsByWork[manga.id] ?? [:]
             snapshot.reconcileAllSources = fullChecks.contains(manga.id)
+            let scope = Self.fetchScope(
+                listState: listStates[manga.id] ?? .synced, hasSignals: !snapshot.signals.isEmpty,
+                isFullCheck: fullChecks.contains(manga.id), isRecentRound: recent != nil, refreshMetadata: refreshMetadata
+            )
             if !snapshot.signals.isEmpty, !fullChecks.contains(manga.id) {
                 if snapshot.signals[snapshot.id] != nil,
                    !snapshot.work.refs.contains(where: { $0.id == snapshot.id }) {
@@ -444,12 +451,14 @@ final class LibraryUpdater {
                         languages: []
                     ))
                 }
-                snapshot.work.refs.removeAll { snapshot.signals[$0.id] == nil }
-                snapshot.signalsOnly = true
+                if scope == .signalsOnly {
+                    snapshot.work.refs.removeAll { snapshot.signals[$0.id] == nil }
+                    snapshot.signalsOnly = true
+                }
             }
+            if scope == .deferrable { snapshot.deferListSince = manga.favoriteAt }
             return snapshot
         }
-        let container = context.container
         let languages = Dictionary(uniqueKeysWithValues: snapshots.filter(\.hasSyncedChapters).map {
             ($0.id, $0.preferredLanguage)
         })
@@ -457,7 +466,6 @@ final class LibraryUpdater {
         for index in snapshots.indices {
             snapshots[index].latestKnownUploads = knownUploads[snapshots[index].id] ?? [:]
         }
-        let refreshMetadata = settings.refreshMetadata
         let filter = Preferences.languageFilter
         // Uma referência compartilhada por duas obras só vai para a rede uma vez nesta rodada.
         let round = LibraryChapterRefresh.Round()
@@ -490,6 +498,11 @@ final class LibraryUpdater {
                     let signals = work.snapshot.signals
                     for (ref, signal) in signals where work.confirmedReferences.contains(ref) {
                         confirmedSignals[mangaId, default: [:]][ref] = signal
+                    }
+                    // O capítulo mais novo visto ao adiar a lista já é conhecido: se "Recentes" o
+                    // mostrar de novo, não é novidade.
+                    if let deferred = work.state.deferredList, let signal = LibraryRecentUpdates.Signal(deferred.summary) {
+                        confirmedSignals[mangaId, default: [:]][deferred.refId] = signal
                     }
                     if let issue = work.state.failures.first {
                         batchErrors.append(UpdateError(mangaId: mangaId, title: work.snapshot.title, message: issue))
@@ -617,6 +630,14 @@ final class LibraryUpdater {
         filter: LanguageFilter
     ) throws -> [SourceChapterItem] {
         if state.isAdult { return [] }
+        if state.chapters.isEmpty, let deferred = state.deferredList {
+            var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == mangaId && $0.isFavorite })
+            descriptor.fetchLimit = 1
+            if let manga = try context.fetch(descriptor).first, !ContentFilter.isAdult(genres: manga.genres) {
+                try ChapterStore.markListPending(deferred.summary, manga: manga, context: context)
+            }
+            return []
+        }
         guard !state.chapters.isEmpty else {
             throw UpdateFailure(message: state.failures.first ?? "Nenhum capítulo encontrado")
         }
@@ -711,6 +732,94 @@ final class LibraryUpdater {
         }.value
     }
 
+    /// O que o banco já tem da lista de capítulos de uma obra.
+    enum ChapterListState: Sendable {
+        /// Nenhum registro de capítulo.
+        case untouched
+        /// Só progresso de leitura avulso (capítulo aberto sem a lista ter sido salva).
+        case progressOnly
+        /// Lista sincronizada com a fonte.
+        case synced
+    }
+
+    enum FetchScope: Sendable {
+        /// Fonte principal e as sinalizadas, com a lista completa quando não há uma salva.
+        case regular
+        /// Só as fontes em que "Recentes" apontou capítulo novo.
+        case signalsOnly
+        /// A lista inicial pode esperar o uso, se nada foi lançado desde que a obra entrou.
+        case deferrable
+    }
+
+    /// Quanto consultar de uma obra. Consultar só a fonte sinalizada exige uma lista salva: sem ela,
+    /// os capítulos dessa fonte virariam a lista da obra e esconderiam os da principal.
+    nonisolated static func fetchScope(
+        listState: ChapterListState, hasSignals: Bool, isFullCheck: Bool, isRecentRound: Bool, refreshMetadata: Bool
+    ) -> FetchScope {
+        if hasSignals { return listState == .synced && !isFullCheck ? .signalsOnly : .regular }
+        return listState == .untouched && !isFullCheck && !isRecentRound && !refreshMetadata ? .deferrable : .regular
+    }
+
+    nonisolated static func chapterListStates(container: ModelContainer, mangaIds: [String]) async -> [String: ChapterListState] {
+        guard !mangaIds.isEmpty else { return [:] }
+        return await Task.detached(priority: .utility) {
+            let context = ModelContext(container)
+            var result: [String: ChapterListState] = [:]
+            for mangaId in mangaIds {
+                var synced = FetchDescriptor<Chapter>(predicate: #Predicate { $0.mangaId == mangaId && $0.dateFetch != nil })
+                synced.fetchLimit = 1
+                var any = FetchDescriptor<Chapter>(predicate: #Predicate { $0.mangaId == mangaId })
+                any.fetchLimit = 1
+                // Falha de leitura conta como "sincronizada": nunca adia a lista sem ter certeza.
+                if (try? context.fetchCount(synced)) != 0 {
+                    result[mangaId] = .synced
+                } else {
+                    result[mangaId] = (try? context.fetchCount(any)) == 0 ? .untouched : .progressOnly
+                }
+            }
+            return result
+        }.value
+    }
+
+    /// Baixa e salva agora a lista completa das obras que ainda não têm uma. Chamar antes de
+    /// qualquer ação que use a lista salva (continuar lendo, marcar tudo como lido, baixar não lidos).
+    /// - Returns: obras cuja lista não pôde ser carregada.
+    static func loadMissingChapterLists(
+        _ mangas: [Manga],
+        context: ModelContext,
+        sources: @escaping LibraryChapterRefresh.SourceLookup = { SourceRouter.shared.getSource(id: $0) }
+    ) async -> Set<String> {
+        let container = context.container
+        let states = await chapterListStates(container: container, mangaIds: mangas.map(\.id))
+        let missing = mangas.filter { states[$0.id] != .synced }
+        guard !missing.isEmpty else { return [] }
+        let filter = Preferences.languageFilter
+        let round = LibraryChapterRefresh.Round()
+        let lastRead = lastReadSources(context: context, mangaIds: Set(missing.filter { $0.preferredSourceId == nil }.map(\.id)))
+        let snapshots = missing.map { UpdateSnapshot(manga: $0, lastReadSourceId: lastRead[$0.id]) }
+        var failed = Set<String>()
+        for start in stride(from: 0, to: snapshots.count, by: maxConcurrentWorks) {
+            let slice = snapshots[start..<min(start + maxConcurrentWorks, snapshots.count)]
+            let fetched = await withTaskGroup(of: FetchedWork?.self) { group in
+                for snapshot in slice {
+                    group.addTask { await fetch(snapshot, refreshMetadata: false, filter: filter, round: round, sources: sources) }
+                }
+                var works: [FetchedWork] = []
+                for await work in group { if let work { works.append(work) } }
+                return works
+            }
+            let results = await persist(
+                fetched.map { (mangaId: $0.snapshot.id, state: $0.state) },
+                container: container, now: Date(), refreshMetadata: false, filter: filter
+            )
+            failed.formUnion(Set(slice.map(\.id)).subtracting(fetched.map(\.snapshot.id)))
+            for (work, result) in zip(fetched, results) {
+                if case .failure = result { failed.insert(work.snapshot.id) }
+            }
+        }
+        return failed
+    }
+
     /// Fonte do capítulo lido por último em cada obra (para obras sem fonte preferida).
     private static func lastReadSources(context: ModelContext, mangaIds: Set<String>) -> [String: String] {
         guard !mangaIds.isEmpty else { return [:] }
@@ -740,6 +849,7 @@ final class LibraryUpdater {
         /// Só as referências sinalizadas por "Recentes" (sem verificação completa).
         var signalsOnly = false
         var reconcileAllSources = false
+        var deferListSince: Date?
 
         @MainActor
         init(manga: Manga, lastReadSourceId: String? = nil) {
@@ -763,7 +873,8 @@ final class LibraryUpdater {
         _ snapshot: UpdateSnapshot,
         refreshMetadata: Bool,
         filter: LanguageFilter,
-        round: LibraryChapterRefresh.Round
+        round: LibraryChapterRefresh.Round,
+        sources: @escaping LibraryChapterRefresh.SourceLookup = { SourceRouter.shared.getSource(id: $0) }
     ) async -> FetchedWork? {
         guard !Task.isCancelled else { return nil }
         let request = LibraryChapterRefresh.Request(
@@ -775,9 +886,10 @@ final class LibraryUpdater {
             latestKnownUploads: snapshot.latestKnownUploads,
             needsDetail: refreshMetadata,
             excludedScanlators: snapshot.excludedScanlators,
-            reconcileAllSources: snapshot.reconcileAllSources
+            reconcileAllSources: snapshot.reconcileAllSources,
+            deferListSince: snapshot.deferListSince
         )
-        let state = await LibraryChapterRefresh.load(request, filter: filter, round: round)
+        let state = await LibraryChapterRefresh.load(request, filter: filter, round: round, sources: sources)
         let confirmed = snapshot.signals.filter { ref, signal in
             let chapters = state.chapters.filter { "\($0.sourceId):\($0.mangaRemoteUrl)" == ref }
             return signal.matches(chapters)

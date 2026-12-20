@@ -4,6 +4,12 @@ import Foundation
 /// Só dados, sem rede: o `WorkLoader` alimenta, e o detalhe, a atualização da biblioteca e os
 /// downloads leem.
 public struct WorkLoadState: Sendable {
+    public struct DeferredChapterList: Sendable {
+        /// Referência ("fonte:obra") consultada.
+        public let refId: String
+        public let summary: SourceChapterSummary
+    }
+
     public private(set) var work: UnifiedWork
     /// Capítulos de todas as fontes, já com fonte, obra e idioma preenchidos.
     public private(set) var chapters: [SourceChapterItem] = []
@@ -12,6 +18,8 @@ public struct WorkLoadState: Sendable {
     public private(set) var blockedRefs: [WorkSourceRef] = []
     /// Referências ("fonte:obra") que trouxeram só os capítulos mais recentes.
     public private(set) var partialRefs: Set<String> = []
+    /// Obra sem lista salva cuja lista completa ficou para quando for usada: só o total é conhecido.
+    public private(set) var deferredList: DeferredChapterList?
     private var details: [(language: String, detail: SourceMangaDetail)] = []
 
     public init(work: UnifiedWork) {
@@ -44,6 +52,10 @@ public struct WorkLoadState: Sendable {
         chapters += normalized
         work.addLanguages(Array(Set(normalized.compactMap(\.language))).sorted())
         if partial { partialRefs.insert(ref.id) }
+    }
+
+    public mutating func deferList(ref: WorkSourceRef, summary: SourceChapterSummary) {
+        deferredList = DeferredChapterList(refId: ref.id, summary: summary)
     }
 
     public mutating func addFailure(_ message: String) {
