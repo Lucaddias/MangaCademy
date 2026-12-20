@@ -40,17 +40,38 @@ enum LocalIdentitySafety {
             guard matchingMangaIDs.count <= 1,
                   matchingMangaIDs.first.map(identities.contains) ?? true else { return .deny }
 
-            // Uma única obra salva pode receber outra fonte; estados independentes não podem ser
-            // combinados porque progresso e downloads são indexados pelo ID da obra.
-            let chapters = try context.fetch(FetchDescriptor<Chapter>(predicate: #Predicate { ids.contains($0.mangaId) }))
-            if chapters.contains(where: { $0.isRead || $0.isBookmarked || $0.lastPageRead > 0 || $0.lastReadDate != nil }) { return .deny }
-            if try context.fetchCount(FetchDescriptor<HistoryEntry>(predicate: #Predicate { ids.contains($0.mangaId) })) > 0 { return .deny }
-            if ids.contains(where: { FileManager.default.fileExists(atPath: downloads.mangaDirectory(mangaId: $0).path) }) { return .deny }
-            return .allow(preferredID: matchingMangaIDs.first)
+            // Progresso, histórico e downloads são indexados pelo ID da obra. Uma única identidade
+            // com estado local pode receber as outras fontes, desde que vire o ID do grupo (a tela
+            // continua lendo os mesmos registros). Duas ou mais com estado próprio não podem ser
+            // combinadas: a tela só mostraria uma delas.
+            let stateful = try identitiesWithLocalState(ids, context: context, downloads: downloads)
+            if let saved = matchingMangaIDs.first {
+                // A obra salva manda; estado em outra identidade ficaria escondido.
+                guard stateful.isSubset(of: [saved]) else { return .deny }
+                return .allow(preferredID: saved)
+            }
+            guard stateful.count <= 1 else { return .deny }
+            return .allow(preferredID: stateful.first)
         } catch {
             // Falha ao consultar dados não deve permitir uma fusão que os oculte.
             return .deny
         }
+    }
+
+    /// Identidades com capítulo lido/marcado/iniciado, histórico ou download.
+    private static func identitiesWithLocalState(_ ids: [String], context: ModelContext, downloads: DownloadStore) throws -> Set<String> {
+        var result = Set<String>()
+        let chapters = try context.fetch(FetchDescriptor<Chapter>(predicate: #Predicate { ids.contains($0.mangaId) }))
+        for chapter in chapters where chapter.isRead || chapter.isBookmarked || chapter.lastPageRead > 0 || chapter.lastReadDate != nil {
+            result.insert(chapter.mangaId)
+        }
+        var history = FetchDescriptor<HistoryEntry>(predicate: #Predicate { ids.contains($0.mangaId) })
+        history.propertiesToFetch = [\.mangaId]
+        result.formUnion(try context.fetch(history).map(\.mangaId))
+        for id in ids where FileManager.default.fileExists(atPath: downloads.mangaDirectory(mangaId: id).path) {
+            result.insert(id)
+        }
+        return result
     }
 
     private static func mangaIdentityIndex(context: ModelContext) throws -> [String: Set<String>] {

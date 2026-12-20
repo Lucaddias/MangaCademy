@@ -71,6 +71,11 @@ public final class WorkGraph: Sendable {
         await loader.value
     }
 
+    /// Começa a carregar o grafo em segundo plano (sem esperar). Pode ser chamado várias vezes.
+    public static func preload() {
+        _ = loader
+    }
+
     /// Já carregado (sem esperar); `nil` enquanto carrega ou se o arquivo não existe.
     public static var loaded: WorkGraph? { box.value }
 

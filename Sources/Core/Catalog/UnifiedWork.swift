@@ -108,6 +108,12 @@ public struct UnifiedWork: Identifiable, Hashable, Sendable {
         if let id { self.id = id }
     }
 
+    /// Referência cujo id é o da obra (onde ficam progresso, histórico e downloads); a primeira
+    /// quando o id não é de nenhuma delas. Use esta ao salvar a obra na biblioteca.
+    public var identityRef: WorkSourceRef? {
+        refs.first { $0.id == id } ?? refs.first
+    }
+
     /// Guarda o capítulo se for mais novo que o conhecido (com data vale mais que sem data).
     public mutating func noteLatestChapter(name: String?, date: Date?) {
         if let date {
@@ -254,8 +260,13 @@ public enum TitleKey {
 /// 1. algum título (principal ou alternativo) normalizado é igual;
 /// 2. os títulos têm o mesmo significado em idiomas diferentes ("Ilusão de Amor: Superstar" =
 ///    "Love is an Illusion! - Superstar"), com confirmação pela capa quando só há palavras comuns;
-/// 3. as capas são praticamente a mesma imagem e os títulos compartilham uma palavra distintiva.
-/// Duas entradas diferentes da mesma fonte nunca são fundidas pelos critérios 2 e 3.
+/// 3. as capas são praticamente a mesma imagem e os títulos compartilham uma palavra distintiva;
+/// 4. o grafo do inventário (`WorkGraph`) diz que as duas referências são a mesma obra.
+/// Duas entradas diferentes da mesma fonte nunca são fundidas pelos critérios 2, 3 e 4.
+///
+/// Quando a guarda de identidade recusa a fusão com um grupo, o item tenta os outros grupos
+/// candidatos (por exemplo, outro grupo com o mesmo título) antes de virar obra nova. Assim um
+/// conflito real de dados locais gera no máximo um grupo a mais, e não um cartão por fonte.
 public enum IdentityMergeDecision {
     case deny
     case allow(preferredID: String?)
@@ -265,7 +276,13 @@ public struct WorkMerger {
     public private(set) var works: [UnifiedWork] = []
     /// Quantas obras têm tag adulta (para o catálogo saber quantas ficarão visíveis).
     public private(set) var adultCount = 0
-    private var indexByKey: [String: Int] = [:]
+    /// Grupos com cada título normalizado, na ordem em que receberam o título. Pode haver mais
+    /// de um quando a guarda de identidade separou grupos com o mesmo nome.
+    private var indexByKey: [String: [Int]] = [:]
+    /// Grupos com cada obra do grafo do inventário ("gw:<n>").
+    private var indexByGraph: [String: [Int]] = [:]
+    /// Chave do grafo de cada referência já inserida que o inventário conhece.
+    private var graphKeyByRef: [String: String] = [:]
     private var indexByRef: [String: Int] = [:]
     private var aliasesByRef: [String: Set<String>] = [:]
     /// Paralelos a `works`: conceitos de cada título e fontes presentes.
@@ -279,9 +296,15 @@ public struct WorkMerger {
     public private(set) var fuzzyReasons: [String: String] = [:]
     /// Deve confirmar que as identidades envolvidas não têm dados locais independentes.
     private let canMergeIdentities: ((Set<String>) -> IdentityMergeDecision)?
+    /// Obra do grafo do inventário para uma referência ("fonte:endereço"), se conhecida.
+    private let graphKey: ((String) -> String?)?
 
-    public init(canMergeIdentities: ((Set<String>) -> IdentityMergeDecision)? = nil) {
+    public init(
+        canMergeIdentities: ((Set<String>) -> IdentityMergeDecision)? = nil,
+        graphKey: ((String) -> String?)? = nil
+    ) {
         self.canMergeIdentities = canMergeIdentities
+        self.graphKey = graphKey
     }
 
     public func contains(refId: String) -> Bool {
@@ -290,10 +313,16 @@ public struct WorkMerger {
 
     /// Obra já existente com algum título idêntico (não precisa de dados extras para fundir).
     public func exactMatch(for item: SourceMangaItem) -> Int? {
+        exactMatches(for: item).first
+    }
+
+    /// Todas as obras com algum título idêntico que aceitam o item, da mais antiga para a mais nova.
+    func exactMatches(for item: SourceMangaItem) -> [Int] {
         let mainKeys = TitleKey.keys(for: [item.title])
         let alternateKeys = TitleKey.keys(for: item.altTitles)
         let keys = mainKeys.union(alternateKeys)
-        for existing in Set(keys.compactMap({ indexByKey[$0] })).sorted() {
+        var result: [Int] = []
+        for existing in Set(keys.flatMap({ indexByKey[$0] ?? [] })).sorted() {
             // Na mesma fonte, um alias unilateral pode ser genérico demais.
             let sameSource = works[existing].refs.filter { $0.sourceId == item.sourceId }
             if !sameSource.isEmpty && mainKeys.isDisjoint(with: TitleKey.keys(for: sameSource.map(\.title))) {
@@ -305,9 +334,16 @@ public struct WorkMerger {
                 }
                 if !reciprocal { continue }
             }
-            return existing
+            result.append(existing)
         }
-        return nil
+        return result
+    }
+
+    /// Obras que o grafo do inventário liga ao item. Grupos que já têm uma entrada da mesma
+    /// fonte ficam de fora: lá o grafo sozinho não basta (vale a regra de aliases recíprocos).
+    private func graphMatches(_ key: String?, sourceId: String) -> [Int] {
+        guard let key else { return [] }
+        return (indexByGraph[key] ?? []).filter { !sourceIds[$0].contains(sourceId) }.sorted()
     }
 
     /// Insere ou funde um item. Retorna true se criou uma obra nova.
@@ -329,24 +365,31 @@ public struct WorkMerger {
 
         reconcileGroups(for: item, coverHash: hash)
 
-        var target = exactMatch(for: item)
-        if target == nil, let match = conceptMatch(sets, sourceId: item.sourceId, coverHash: hash) {
-            target = match.index
-            fuzzyReasons[item.id] = match.reason
+        // Candidatas em ordem de confiança: título idêntico, grafo do inventário e, só sem
+        // nenhuma das duas, títulos traduzidos e capa. A guarda pode recusar uma e aceitar a seguinte.
+        let itemGraphKey = graphKey?(item.id)
+        var candidates: [(index: Int, reason: String?)] = exactMatches(for: item).map { ($0, nil) }
+        for index in graphMatches(itemGraphKey, sourceId: item.sourceId) where !candidates.contains(where: { $0.index == index }) {
+            candidates.append((index, "grafo \(itemGraphKey ?? "")"))
         }
-        if target == nil, let hash, let match = coverMatch(hash, tokens: Set(sets.joined()), sourceId: item.sourceId) {
-            target = match.index
-            fuzzyReasons[item.id] = match.reason
+        if candidates.isEmpty, let match = conceptMatch(sets, sourceId: item.sourceId, coverHash: hash) {
+            candidates.append((match.index, match.reason))
         }
+        if candidates.isEmpty, let hash, let match = coverMatch(hash, tokens: Set(sets.joined()), sourceId: item.sourceId) {
+            candidates.append((match.index, match.reason))
+        }
+        var target: Int?
         var preferredID: String?
-        if let index = target, let canMergeIdentities {
-            let identities = Set(works[index].refs.map(\.id)).union([works[index].id, item.id])
-            switch canMergeIdentities(identities) {
-            case .deny: target = nil; fuzzyReasons[item.id] = nil
-            case .allow(let id):
-                if let id, !identities.contains(id) { target = nil; fuzzyReasons[item.id] = nil }
-                else { preferredID = id }
+        for candidate in candidates {
+            if let canMergeIdentities {
+                let identities = Set(works[candidate.index].refs.map(\.id)).union([works[candidate.index].id, item.id])
+                guard case .allow(let id) = canMergeIdentities(identities) else { continue }
+                if let id, !identities.contains(id) { continue }
+                preferredID = id
             }
+            target = candidate.index
+            if let reason = candidate.reason { fuzzyReasons[item.id] = reason }
+            break
         }
         if let target {
             works[target].preserveIdentity(preferredID)
@@ -355,7 +398,7 @@ public struct WorkMerger {
             works[target].noteLatestChapter(name: item.latestChapterName, date: item.latestChapterDate)
             // Pode deixar de ser adulta: obra de fonte +18 que também está numa fonte comum
             if wasAdult != works[target].isAdult { adultCount += wasAdult ? -1 : 1 }
-            register(item, sets: sets, coverHash: hash, at: target)
+            register(item, sets: sets, coverHash: hash, graphKey: itemGraphKey, at: target)
             return false
         }
 
@@ -365,7 +408,7 @@ public struct WorkMerger {
         works.append(work)
         conceptSets.append([])
         sourceIds.append([])
-        register(item, sets: sets, coverHash: hash, at: works.count - 1)
+        register(item, sets: sets, coverHash: hash, graphKey: itemGraphKey, at: works.count - 1)
         return true
     }
 
@@ -381,7 +424,9 @@ public struct WorkMerger {
     public func coverCandidates(for item: SourceMangaItem) -> [Int] {
         var result = Set<Int>()
         // Reunião de grupos: o item precisa apontar, por títulos, para dois grupos ou mais.
-        let keyGroups = Set(TitleKey.keys(for: [item.title] + item.altTitles).compactMap { indexByKey[$0] })
+        // Só o primeiro grupo de cada título: grupos separados pela guarda de identidade não
+        // devem disparar downloads de capa a mais.
+        let keyGroups = Set(TitleKey.keys(for: [item.title] + item.altTitles).compactMap { indexByKey[$0]?.first })
         if keyGroups.count > 1 { result.formUnion(keyGroups) }
         let sets = Self.concepts(for: item)
         // Conceitos em comum (dois ou mais) com obra de outra fonte.
@@ -468,9 +513,13 @@ public struct WorkMerger {
         indexByRef = indexByRef.mapValues(remap)
         covers = covers.map { (hash: $0.hash, work: remap($0.work), sourceId: $0.sourceId) }
         indexByKey.removeAll()
+        indexByGraph.removeAll()
         indexByConcept.removeAll()
         for index in works.indices {
-            for key in works[index].titleKeys where indexByKey[key] == nil { indexByKey[key] = index }
+            for key in works[index].titleKeys { indexByKey[key, default: []].append(index) }
+            for key in Set(works[index].refs.compactMap({ graphKeyByRef[$0.id] })) {
+                indexByGraph[key, default: []].append(index)
+            }
             for token in Set(conceptSets[index].joined()) { indexByConcept[token, default: []].append(index) }
         }
         adultCount = works.filter(\.isAdult).count
@@ -485,11 +534,15 @@ public struct WorkMerger {
         return result
     }
 
-    private mutating func register(_ item: SourceMangaItem, sets: [Set<String>], coverHash: UInt64?, at index: Int) {
+    private mutating func register(_ item: SourceMangaItem, sets: [Set<String>], coverHash: UInt64?, graphKey: String?, at index: Int) {
         indexByRef[item.id] = index
         aliasesByRef[item.id] = TitleKey.keys(for: item.altTitles)
-        for key in works[index].titleKeys where indexByKey[key] == nil {
-            indexByKey[key] = index
+        for key in works[index].titleKeys where indexByKey[key]?.contains(index) != true {
+            indexByKey[key, default: []].append(index)
+        }
+        if let graphKey {
+            graphKeyByRef[item.id] = graphKey
+            if indexByGraph[graphKey]?.contains(index) != true { indexByGraph[graphKey, default: []].append(index) }
         }
         sourceIds[index].insert(item.sourceId)
         for set in sets where !conceptSets[index].contains(set) {

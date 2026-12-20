@@ -235,6 +235,47 @@ struct SearchMergeIntegrationTests {
         #expect(feed.works.first?.id == originalId)
     }
 
+    /// Print do usuário: "Overgeared" de várias fontes com a guarda recusando o primeiro grupo.
+    @Test func searchShowsAtMostTwoCardsWhenGuardDeniesFirstGroup() async throws {
+        let prefix = UUID().uuidString
+        let languages = ["pt-BR", "en", "en", "id", "ar", "ar", "ar", "ar"]
+        let items = languages.enumerated().map { index, language in
+            SourceMangaItem(sourceId: "\(prefix)-\(index)", remoteUrl: "/og", title: "Overgeared", coverUrl: nil,
+                            languages: [language], hasFullMetadata: true)
+        }
+        let protected = items[0].id
+        let feed = CatalogFeed(testSources: items.map { CachedResultSource(item: $0) })
+        feed.canMergeIdentities = { identities in
+            identities.contains(protected) && identities.count > 1 ? .deny : .allow(preferredID: nil)
+        }
+        feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.isExhausted && !feed.isLoading && feed.works.map(\.refs.count).reduce(0, +) == items.count { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 2)
+        #expect(feed.works.map(\.refs.count).reduce(0, +) == items.count)
+    }
+
+    @Test func searchMergesDifferentTitlesThroughGraphKey() async throws {
+        let prefix = UUID().uuidString
+        let english = SourceMangaItem(sourceId: "\(prefix)-en", remoteUrl: "/og", title: "Overgeared", coverUrl: nil,
+                                      languages: ["en"], hasFullMetadata: true)
+        let portuguese = SourceMangaItem(sourceId: "\(prefix)-pt", remoteUrl: "/greed", title: "As Aventuras de Greed", coverUrl: nil,
+                                         languages: ["pt-BR"], hasFullMetadata: true)
+        let feed = CatalogFeed(testSources: [CachedResultSource(item: english), CachedResultSource(item: portuguese)])
+        feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
+        let graph = [english.id: "gw:42", portuguese.id: "gw:42"]
+        feed.graphKey = { graph[$0] }
+        feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.isExhausted && !feed.isLoading && feed.works.first?.refs.count == 2 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 1)
+        #expect(Set(feed.works.first?.languages ?? []) == ["en", "pt-BR"])
+    }
+
     @Test func catalogFeedFiltersOutAdultWorksUnconditionally() async throws {
         let prefix = UUID().uuidString
         let safeItem = SourceMangaItem(sourceId: "\(prefix)-0", remoteUrl: "/safe", title: "Obra Segura", coverUrl: nil, genres: ["Action"], hasFullMetadata: true)
