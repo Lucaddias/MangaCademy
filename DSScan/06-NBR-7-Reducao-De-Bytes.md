@@ -4,31 +4,29 @@ Data: 2026-12-20. Branch: `nbr/7-meta-90` (commits `93839bf` → `0fc5db7` → `
 
 ## 1. Resultado principal
 
-Cenário NBR com **manifesto fixo** (mesmas 60 capas, mesma obra aberta, mesmo capítulo e mesma biblioteca), `NBR_DATA_SAVER=1`, 3 rodadas de linha de base e 6 do candidato. Todas as combinações comparáveis passaram no teste de equivalência do `tools/nbr_compare.py` (distância 0,38; Jaccard do Explorar 0,88; biblioteca 1,00; L1 de fontes 0,13) — 15 pares estritamente equivalentes.
+Cenário NBR com **manifesto fixo** (mesmas 60 capas, mesma obra aberta, mesmo capítulo e mesma biblioteca), `NBR_DATA_SAVER=1`, 3 rodadas de linha de base e 3 do candidato final no mesmo simulador (`5F42DD93…`). As 9 combinações passaram no teste de equivalência do `tools/nbr_compare.py` (distância 0,00–0,38; Jaccard do Explorar 0,88–1,00; biblioteca 1,00; L1 de fontes 0,00–0,13). Rodadas anteriores (sem a biblioteca fria) estão em `/tmp/nbr-results/candidate-pinned-saver-*.json`.
 
-| Métrica (mediana) | Linha de base `8245bec` | Candidato `8607156` | Delta |
+| Métrica (mediana) | Linha de base `8245bec` | Candidato `ec47754` | Delta |
 |---|---:|---:|---:|
-| Total bruto | 30,02 MiB (31.475.111 B) | 18,52 MiB (19.421.519 B) | **−38,3%** |
-| Duração total das 7 fases | 32.706 ms | 25.382 ms | **−22,4%** |
-| Requisições | 200 | 189 | −5,5% |
-| Taxa média (bytes/s) | 962.809 | 765.242 | −20,5% |
+| Total bruto | 30,02 MiB (31.475.111 B) | 17,38 MiB (18.222.181 B) | **−42,1%** |
+| Duração total das 7 fases | 32.706 ms | 22.085 ms | **−32,5%** |
 | Categoria `page` | 11,19 MiB | 1,07 MiB | **−90,4%** |
-| Categoria `catalog` | 3,84 MiB | 2,33 MiB | −39,4% |
+| Categoria `catalog` | 3,84 MiB | 1,24 MiB | **−67,6%** |
 | Categoria `cover` | 14,99 MiB | 15,13 MiB | +0,9% |
 
 Por fase (mediana em fase):
 
 | Fase | Base | Candidato | Delta |
 |---|---:|---:|---:|
-| 1-explorar | 12,73 MiB / 4.576 ms | 12,91 MiB / 4.431 ms | +1,4% / −3,2% |
-| 2-buscar | 3,32 MiB / 14.562 ms | 3,26 MiB / 11.748 ms | −1,8% / −19,3% |
-| 3-abrir-obra | 38,4 KiB / 2.205 ms | 38,4 KiB / 2.158 ms | ~0 / −2,1% |
-| 4-ler-capitulo | 11,19 MiB / 3.000 ms | 1,07 MiB / 2.203 ms | **−90,4%** / −26,6% |
-| 5-atualizar-biblioteca | 1,30 MiB / 3.570 ms | 1,18 MiB / 2.985 ms | −9,0% / −16,4% |
-| 6-reabrir-explorar | 159,1 KiB / 1.566 ms | 28,8 KiB / 1.555 ms | −81,9% / −0,7% |
-| 7-atualizar-biblioteca-de-novo | 1,29 MiB / 2.834 ms | 43,1 KiB / 1.780 ms | **−96,7%** / −37,2% |
+| 1-explorar | 12,73 MiB / 4.576 ms | 12,91 MiB / 4.949 ms | +1,4% / +8,2% |
+| 2-buscar | 3,32 MiB / 14.562 ms | 3,27 MiB / 6.940 ms | −1,6% / **−52,3%** |
+| 3-abrir-obra | 38,4 KiB / 2.205 ms | 38,4 KiB / 3.387 ms | ~0 / +53,6% |
+| 4-ler-capitulo | 11,19 MiB / 3.000 ms | 1,07 MiB / 2.070 ms | **−90,4%** / −31,0% |
+| 5-atualizar-biblioteca | 1,30 MiB / 3.570 ms | 43,3 KiB / 1.920 ms | **−96,7%** / −46,2% |
+| 6-reabrir-explorar | 159,1 KiB / 1.566 ms | 36,0 KiB / 1.308 ms | −77,4% / −16,5% |
+| 7-atualizar-biblioteca-de-novo | 1,29 MiB / 2.834 ms | 43,1 KiB / 1.701 ms | **−96,7%** / −40,0% |
 
-Evidências brutas: `/tmp/nbr-results/baseline-pinned-saver{,-2,-3,-4}.json` e `/tmp/nbr-results/candidate-pinned-saver{,-2,-3,-4,-5,-6}.json`; comparação em `/tmp/nbr-results/` via `tools/nbr_compare.py`. Manifesto: `/tmp/nbr-results/manifest.json`.
+Evidências brutas: `/tmp/nbr-results/baseline-pinned-saver{,-2,-3,-4}.json` e `/tmp/nbr-results/candidate-defer-5f-{12,13,14}.json`; comparação em `/tmp/nbr-results/` via `tools/nbr_compare.py`. Rodadas intermediárias: `candidate-pinned-saver-*.json` (sem biblioteca fria) e `candidate-defer-*.json` (outro simulador). Manifesto: `/tmp/nbr-results/manifest.json`.
 
 ## 2. Metodologia e armadilhas encontradas
 
@@ -74,14 +72,14 @@ Evidências brutas: `/tmp/nbr-results/baseline-pinned-saver{,-2,-3,-4}.json` e `
 
 ## 4. Validação
 
-- `xcodebuild test` completo em `/tmp/mihon-nbr7`, `-parallel-testing-enabled NO`: **281 testes em 44 suítes passaram**, `** TEST SUCCEEDED **` (`/tmp/nbr7-tests-full.log`).
-- Testes direcionados após integração das capas: `CoverURLOptimizerTests`, `CoverCacheTests`, `ReaderPreloadTests` — todos passaram (`/tmp/nbr7-tests-capas.log`).
-- Benchmark final: 6 rodadas do candidato após os dois commits, 15 pares equivalentes contra 3 da base; mediana estável em 18,52 MiB e −38,3%.
+- `xcodebuild test` completo em `/tmp/mihon-nbr7`, `-parallel-testing-enabled NO`, **após o merge da biblioteca fria: 300 testes em 45 suítes passaram**, `** TEST SUCCEEDED **` (`/tmp/nbr7-tests-full-merged.log`). Antes do merge: 285 testes em 44 suítes (`/tmp/nbr7-tests-full-final.log`).
+- Testes direcionados: capas (`CoverURLOptimizerTests`, `CoverCacheTests`), leitor (`ReaderPreloadTests`, `ReaderLogicTests`) e biblioteca fria (`LibraryColdListTests`, 15 testes novos) — todos passaram.
+- Benchmark final: 3 rodadas do candidato no mesmo simulador da base, 9 pares equivalentes; mediana 17,38 MiB (−42,1%) e 22.085 ms (−32,5%). Arquivos `candidate-defer-5f-{12,13,14}.json`. Rodadas em outros simuladores (`candidate-defer-{9,10,11}.json`) deram resultados de bytes equivalentes, mas não são usadas para comparar tempo.
 
 ## 5. Retrospectivo
 
 - A variabilidade do catálogo ao vivo foi o maior risco de falsa medição. Sem manifesto e sem o comparador de equivalência, uma rodada sugeria "piora de 60%" (50,5 MB) e outra "melhora de 28%" — ambas eram só composição diferente de fontes.
-- O swarm não entregou relatórios (os quatro agentes atingiram o limite de uso do provedor), mas dois worktrees tinham alterações úteis não commitadas; foram revisadas, aplicadas e testadas aqui (capas) ou registradas como proposta (`PageDataSaver`).
-- A meta de 90% é atingida na categoria de páginas (−90,4%) e na atualização quente (−96,7%), mas não no total: as capas da NexusToons respondem por ~80% do tráfego restante. Próximo passo com maior alavanca seria negociar/implementar uma variante de miniatura no servidor da NexusToons; sem isso, o piso teórico do cenário é ~16–18 MiB.
+- Os agentes nativos atingiram o limite de uso; Opus 5.5 via `claudeAgent` funcionou (a conta Respan está sem créditos). Dois worktrees abandonados tinham mudanças úteis: capas foram revisadas/integradas/testadas e o protótipo `PageDataSaver` foi reimplementado com testes. O agente Opus da biblioteca fria entregou `8ecd861`, integrado por cherry-pick e medido aqui.
+- A meta de 90% é atingida nas páginas (−90,4%) e na biblioteca (−96,7%), mas não no total: as capas da NexusToons respondem por ~86% do tráfego restante. Próximo passo com maior alavanca é a Nexus expor `coverMini`; sem isso, o piso teórico do cenário é ~16–18 MiB. A alternativa de usar capas do MangaDex tem teto −70% mas troca a arte de parte das obras e depende de decisão de produto.
 - Experimento não adotado: subir a concorrência do catálogo de 8 para 12 (`nbr/7-concorrencia`, `/tmp/mihon-concorrencia`) passou nos testes, mas em duas rodadas a mediana de tempo caiu só ~4% (25,4 → 24,3 s) e uma das amostras ficou fora de equivalência por trocar o mix de fontes. Sem ganho claro, a branch de teste não foi integrada.
 - Nenhuma mudança foi aplicada na árvore principal do usuário nem na `main`; os commits estão apenas em `nbr/7-meta-90`.
