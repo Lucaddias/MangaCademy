@@ -7,6 +7,13 @@ public final class HTMLDocument {
     fileprivate let doc: htmlDocPtr
     public let url: URL?
 
+    /// Contexto e expressões compiladas valem para o documento inteiro: um card repete os mesmos XPath
+    /// dezenas de vezes por página, e compilar custa mais que avaliar. Ficam na instância (e não num cache
+    /// global) para morrerem com o documento e nunca serem usados por dois documentos ao mesmo tempo.
+    private let xpathLock = NSLock()
+    private var xpathContext: xmlXPathContextPtr?
+    private var compiledXPaths: [String: xmlXPathCompExprPtr] = [:]
+
     private static let parserInitialized: Bool = {
         xmlInitParser()
         return true
@@ -38,6 +45,8 @@ public final class HTMLDocument {
     }
 
     deinit {
+        for expression in compiledXPaths.values { xmlXPathFreeCompExpr(expression) }
+        if let xpathContext { xmlXPathFreeContext(xpathContext) }
         xmlFreeDoc(doc)
     }
 
@@ -47,7 +56,7 @@ public final class HTMLDocument {
     }
 
     public func first(_ xpath: String) -> HTMLElement? {
-        select(xpath).first
+        evaluate(xpath, node: nil, limit: 1).first
     }
 
     /// Conteúdo de todos os <script> concatenado (útil para regex em dados embutidos).
@@ -55,21 +64,37 @@ public final class HTMLDocument {
         select("//script").map(\.rawText).joined(separator: "\n")
     }
 
-    fileprivate func evaluate(_ xpath: String, node: xmlNodePtr?) -> [HTMLElement] {
-        guard let ctx = xmlXPathNewContext(doc) else { return [] }
-        defer { xmlXPathFreeContext(ctx) }
-        if let node { ctx.pointee.node = node }
-        let result: xmlXPathObjectPtr? = xpath.withCString { cstr in
-            cstr.withMemoryRebound(to: xmlChar.self, capacity: xpath.utf8.count + 1) { expr in
-                xmlXPathEvalExpression(expr, ctx)
-            }
+    /// Expressão já compilada neste documento; `nil` se o XPath for inválido. Chamar com `xpathLock`.
+    private func compiled(_ xpath: String) -> xmlXPathCompExprPtr? {
+        if let cached = compiledXPaths[xpath] { return cached }
+        let expression: xmlXPathCompExprPtr? = xpath.withCString { cstr in
+            cstr.withMemoryRebound(to: xmlChar.self, capacity: xpath.utf8.count + 1) { xmlXPathCompile($0) }
         }
-        guard let result else { return [] }
+        if let expression { compiledXPaths[xpath] = expression }
+        return expression
+    }
+
+    fileprivate func evaluate(_ xpath: String, node: xmlNodePtr?, limit: Int = .max) -> [HTMLElement] {
+        xpathLock.lock()
+        defer { xpathLock.unlock() }
+        guard let expression = compiled(xpath), let ctx = xpathContext ?? xmlXPathNewContext(doc) else { return [] }
+        xpathContext = ctx
+        // A avaliação anterior pode ter deixado outro nó/posição no contexto
+        ctx.pointee.node = node
+        ctx.pointee.contextSize = -1
+        ctx.pointee.proximityPosition = -1
+        guard let result = xmlXPathCompiledEval(expression, ctx) else {
+            // Erro no meio da avaliação: o estado interno não é confiável, o próximo XPath ganha contexto novo
+            xmlXPathFreeContext(ctx)
+            xpathContext = nil
+            return []
+        }
         defer { xmlXPathFreeObject(result) }
         guard let set = result.pointee.nodesetval, set.pointee.nodeNr > 0, let tab = set.pointee.nodeTab else { return [] }
+        let count = min(Int(set.pointee.nodeNr), limit)
         var out: [HTMLElement] = []
-        out.reserveCapacity(Int(set.pointee.nodeNr))
-        for i in 0..<Int(set.pointee.nodeNr) {
+        out.reserveCapacity(count)
+        for i in 0..<count {
             if let n = tab[i] {
                 out.append(HTMLElement(node: n, document: self))
             }
@@ -164,7 +189,7 @@ public struct HTMLElement {
     }
 
     public func first(_ xpath: String) -> HTMLElement? {
-        select(xpath).first
+        document.evaluate(xpath, node: node, limit: 1).first
     }
 
     /// URL de imagem considerando os atributos de lazy-load mais comuns.
