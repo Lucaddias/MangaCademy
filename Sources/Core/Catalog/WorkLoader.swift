@@ -20,6 +20,9 @@ public struct WorkLoadState: Sendable {
     public private(set) var partialRefs: Set<String> = []
     /// Obra sem lista salva cuja lista completa ficou para quando for usada: só o total é conhecido.
     public private(set) var deferredList: DeferredChapterList?
+    /// Plano de cada idioma (chave = raiz do idioma, "all" para referências sem idioma conhecido):
+    /// estimativa de capítulos do grafo, fonte principal e reservas.
+    public private(set) var languageStatus: [String: LanguageSourceStatus] = [:]
     private var details: [(language: String, detail: SourceMangaDetail)] = []
 
     public init(work: UnifiedWork) {
@@ -28,6 +31,18 @@ public struct WorkLoadState: Sendable {
 
     /// Fontes que já responderam.
     public var loadedSourceCount: Int { details.count }
+
+    /// Fontes distintas conhecidas da obra (inclusive as que o grafo acrescentou e ainda não foram consultadas).
+    public var knownSourceCount: Int { Set(work.refs.map(\.sourceId)).count }
+
+    /// Capítulos que o inventário estima para o idioma (comparado pela raiz).
+    public func estimatedChapters(language: String) -> Double? {
+        languageStatus[LanguageCode.base(language)]?.estimatedChapters
+    }
+
+    public mutating func setLanguageStatus(_ status: LanguageSourceStatus) {
+        languageStatus[status.language] = status
+    }
 
     public mutating func merge(ref: WorkSourceRef, altTitles: [String]) {
         work.merge(ref: ref, altTitles: altTitles)
@@ -135,28 +150,78 @@ public struct WorkLoadState: Sendable {
     }
 }
 
-/// Carrega uma obra unificada em todas as fontes onde ela existe (sem UI).
+
+/// Fontes candidatas de um idioma, da principal para as reservas.
+public struct LanguagePlan: Sendable, Equatable {
+    /// Raiz do idioma ("pt", "en"...) ou "all" para referências sem idioma conhecido.
+    public let language: String
+    public let candidates: [WorkSourceRef]
+    /// Maior número de capítulo que o grafo conhece no idioma.
+    public let estimatedChapters: Double?
+}
+
+/// O que a interface sabe do plano de um idioma.
+public struct LanguageSourceStatus: Sendable, Equatable {
+    public let language: String
+    public let estimatedChapters: Double?
+    /// Fonte que entregou os capítulos do idioma ou que está sendo consultada agora.
+    public var currentRefId: String?
+    /// Fontes do idioma ainda não consultadas, na ordem em que seriam usadas.
+    public var reserveRefIds: [String]
+    /// Alguma fonte do idioma já entregou capítulos.
+    public var resolved: Bool
+}
+
+/// Carrega uma obra unificada, uma fonte por idioma (sem UI).
+///
+/// Para cada idioma, a fonte principal é a que o grafo do inventário diz ter mais capítulos (a
+/// fonte preferida do usuário vem antes). Só ela é consultada; se falhar, for bloqueada, estiver
+/// indisponível ou vier sem capítulos naquele idioma, a próxima do mesmo idioma entra no lugar.
+/// Quando a obra está no grafo, as fontes que faltam são acrescentadas antes (como reservas ou
+/// principais de outros idiomas) e a busca extra no MangaDex não é feita.
+///
+/// Referências multi-idioma (ex.: MangaDex, fonte "all") entram como candidatas em cada idioma
+/// que anunciam, e sem idioma conhecido formam o grupo "all". Uma ida à rede serve a todos esses
+/// idiomas: o resultado resolve cada idioma em que trouxe capítulos. Capítulos de outros idiomas
+/// que ela trouxer também aparecem, mas não cancelam a principal daquele idioma (que pode ter
+/// muito mais capítulos).
 ///
 /// Não é preso à MainActor: a rede e o parsing rodam fora da thread principal, e o estado só é
 /// mesclado pela própria tarefa que chamou `load()`. A interface recebe um instantâneo imutável
 /// pelo `onUpdate`, já na MainActor.
 public final class WorkLoader {
+    public typealias SourceLookup = @Sendable (String) -> MangaSource?
+    public typealias GraphProvider = @Sendable () async -> WorkGraph?
+    /// Capítulos estimados pelo grafo: referência ("fonte:obra") → raiz do idioma → último capítulo.
+    typealias GraphCounts = [String: [String: Double]]
+
     public private(set) var state: WorkLoadState
     /// Fontes sendo consultadas agora.
     public private(set) var pendingSources = 0
+    /// Referências pedidas à rede nesta carga, na ordem (sem a busca no MangaDex).
+    public private(set) var requestedRefIds: [String] = []
+    /// A busca por título no MangaDex foi feita.
+    public private(set) var didLookupOtherLanguages = false
     /// Chamado após cada fonte responder ou falhar, na MainActor.
     public var onUpdate: (@MainActor (WorkLoadState, Int) -> Void)?
 
     private let filter: LanguageFilter
-    /// Procura a obra também no MangaDex (desligado na atualização da biblioteca).
+    /// Procura a obra também no MangaDex quando o grafo não a conhece.
     private let lookupOtherLanguages: Bool
-    /// Limita a consulta às fontes deste idioma (nil = todas).
+    /// Limita a consulta às fontes deste idioma (nil = todos).
     private let preferredLanguage: String?
-    /// Fonte preferida pelo usuário para priorizar quando há múltiplas referências.
+    /// Idiomas consultados antes dos outros (além do preferido e dos do filtro).
+    private let priorityLanguages: [String]
+    /// Fonte preferida pelo usuário: principal em todo idioma em que aparece.
     private let preferredSourceId: String?
-    /// Teto de fontes consultadas por obra (nil = todas).
+    /// Teto de fontes consultadas por obra (nil = sem teto).
     private let maxRefs: Int?
-    private var loadedRefIds = Set<String>()
+    /// Referências que o usuário separou da obra: o grafo não as acrescenta de novo.
+    private let excludedRefIds: Set<String>
+    /// Fontes escondidas pelo usuário: os capítulos delas não aparecem, então não valem como principal.
+    private let excludedSourceIds: Set<String>
+    private let graphProvider: GraphProvider
+    private let sources: SourceLookup
     private static let maxConcurrentSources = 6
 
     public init(
@@ -164,112 +229,304 @@ public final class WorkLoader {
         filter: LanguageFilter,
         lookupOtherLanguages: Bool = true,
         preferredLanguage: String? = nil,
+        priorityLanguages: [String] = [],
         preferredSourceId: String? = nil,
-        maxRefs: Int? = nil
+        maxRefs: Int? = nil,
+        excludedRefIds: Set<String> = [],
+        excludedSourceIds: Set<String> = [],
+        graph: @escaping GraphProvider = { await WorkGraph.shared() },
+        sources: @escaping SourceLookup = { SourceRouter.shared.getSource(id: $0) }
     ) {
         self.state = WorkLoadState(work: work)
         self.filter = filter
         self.lookupOtherLanguages = lookupOtherLanguages
         self.preferredLanguage = preferredLanguage
+        self.priorityLanguages = priorityLanguages
         self.preferredSourceId = preferredSourceId
         self.maxRefs = maxRefs
+        self.excludedRefIds = excludedRefIds
+        self.excludedSourceIds = excludedSourceIds
+        self.graphProvider = graph
+        self.sources = sources
     }
 
-    /// Fontes que esta carga vai consultar, na ordem de prioridade.
+    // MARK: - Grafo
+
+    /// Obra do grafo que contém alguma referência da obra (a primeira encontrada).
+    static func graphWork(for work: UnifiedWork, graph: WorkGraph?) -> GraphWork? {
+        guard let graph else { return nil }
+        for ref in work.refs {
+            if let found = graph.work(forRefId: ref.id) { return found }
+        }
+        return nil
+    }
+
+    /// Referências do grafo que a obra ainda não tem, prontas para mesclar. Ficam de fora as já
+    /// conhecidas, as que o usuário separou e as de fontes que o app não carrega (removidas do
+    /// catálogo ou +18: o `SourceRouter` nunca registra fonte marcada como adulta).
+    static func missingRefs(
+        of work: UnifiedWork,
+        in graphWork: GraphWork,
+        excludedRefIds: Set<String>,
+        sources: SourceLookup
+    ) -> [WorkSourceRef] {
+        var known = Set(work.refs.map(\.id)).union(excludedRefIds)
+        var refs: [WorkSourceRef] = []
+        for graphRef in graphWork.refs where known.insert(graphRef.refId).inserted {
+            guard let source = sources(graphRef.sourceId),
+                  SourceRouter.shared.definition(for: graphRef.sourceId)?.isNsfw != true else { continue }
+            refs.append(WorkSourceRef(
+                sourceId: graphRef.sourceId,
+                sourceName: source.name,
+                remoteUrl: graphRef.remoteUrl,
+                title: work.title,
+                coverUrl: nil,
+                languages: [graphRef.language]
+            ))
+        }
+        return refs
+    }
+
+    /// Contagem de capítulos do grafo para cada referência, por raiz de idioma.
+    static func graphCounts(for refs: [WorkSourceRef], graph: WorkGraph?) -> GraphCounts {
+        guard let graph else { return [:] }
+        var counts: GraphCounts = [:]
+        var cache: [Int: GraphWork] = [:]
+        for ref in refs {
+            let found = cache.values.first { $0.refs.contains { $0.refId == ref.id } } ?? graph.work(forRefId: ref.id)
+            guard let found else { continue }
+            cache[found.id] = found
+            for graphRef in found.refs where graphRef.refId == ref.id {
+                guard let chapters = graphRef.chapters else { continue }
+                let base = LanguageCode.base(graphRef.language)
+                counts[ref.id, default: [:]][base] = max(counts[ref.id]?[base] ?? 0, chapters)
+            }
+        }
+        return counts
+    }
+
+    // MARK: - Plano
+
+    /// Idiomas que a referência entrega, pela raiz; "all" quando não se sabe.
+    static func languageBases(of ref: WorkSourceRef, sources: SourceLookup) -> [String] {
+        var languages = ref.languages
+        if languages.isEmpty { languages = [sources(ref.sourceId)?.language ?? "all"] }
+        var bases: [String] = []
+        for language in languages {
+            let base = language == "all" ? "all" : LanguageCode.base(language)
+            if !bases.contains(base) { bases.append(base) }
+        }
+        return bases.contains("all") ? ["all"] : bases
+    }
+
+    /// Ordem de candidatas dentro de um idioma: fonte preferida, mais capítulos no grafo,
+    /// desconhecidas depois; desempate pela referência principal da obra e pelo nome da fonte.
+    static func candidateOrder(
+        _ a: WorkSourceRef,
+        _ b: WorkSourceRef,
+        countA: Double?,
+        countB: Double?,
+        workId: String,
+        preferredSourceId: String?
+    ) -> Bool {
+        if let preferredSourceId {
+            let pa = a.sourceId == preferredSourceId, pb = b.sourceId == preferredSourceId
+            if pa != pb { return pa }
+        }
+        switch (countA, countB) {
+        case let (x?, y?) where x != y: return x > y
+        case (_?, nil): return true
+        case (nil, _?): return false
+        default: break
+        }
+        let aPrimary = a.id == workId, bPrimary = b.id == workId
+        if aPrimary != bPrimary { return aPrimary }
+        if a.sourceName != b.sourceName { return a.sourceName < b.sourceName }
+        return a.id < b.id
+    }
+
+    /// Agrupa as referências por idioma e ordena candidatas e idiomas.
     ///
-    /// Na atualização da biblioteca passamos o idioma preferido da obra e um teto de fontes:
-    /// consultar todas as fontes/idiomas de cada obra é o que deixava a atualização lenta.
+    /// Idiomas: o preferido, depois `priorityLanguages` e os do filtro, depois o que o grafo diz
+    /// ter mais capítulos. Com `preferredLanguage`, só o idioma dele (e o grupo "all") entra, como
+    /// antes; se a obra não tem esse idioma, entram todos.
+    static func languagePlans(
+        work: UnifiedWork,
+        filter: LanguageFilter,
+        preferredLanguage: String?,
+        priorityLanguages: [String] = [],
+        preferredSourceId: String?,
+        excludedRefIds: Set<String> = [],
+        excludedSourceIds: Set<String> = [],
+        counts: GraphCounts,
+        sources: SourceLookup
+    ) -> [LanguagePlan] {
+        var groups: [String: [WorkSourceRef]] = [:]
+        var order: [String] = []
+        for ref in work.refs where !excludedRefIds.contains(ref.id) && !excludedSourceIds.contains(ref.sourceId) {
+            for base in languageBases(of: ref, sources: sources) {
+                if groups[base] == nil { order.append(base) }
+                groups[base, default: []].append(ref)
+            }
+        }
+        var plans = order.map { base -> LanguagePlan in
+            let candidates = groups[base, default: []].sorted { a, b in
+                candidateOrder(a, b, countA: counts[a.id]?[base], countB: counts[b.id]?[base],
+                               workId: work.id, preferredSourceId: preferredSourceId)
+            }
+            return LanguagePlan(
+                language: base,
+                candidates: candidates,
+                estimatedChapters: candidates.compactMap { counts[$0.id]?[base] }.max()
+            )
+        }
+        if let preferredLanguage {
+            let preferredBase = LanguageCode.base(preferredLanguage)
+            let matching = plans.filter { $0.language == preferredBase || $0.language == "all" }
+            if !matching.isEmpty { plans = matching }
+        }
+        let priority = ([preferredLanguage].compactMap { $0 } + priorityLanguages + filter.preferredLanguages)
+            .map(LanguageCode.base)
+        func rank(_ plan: LanguagePlan) -> Int {
+            if let index = priority.firstIndex(of: plan.language) { return index }
+            // Sem idioma conhecido pode ser qualquer um, inclusive o do filtro.
+            return plan.language == "all" ? priority.count : priority.count + 1
+        }
+        return plans.enumerated().sorted { a, b in
+            let ra = rank(a.element), rb = rank(b.element)
+            if ra != rb { return ra < rb }
+            let ea = a.element.estimatedChapters ?? -1, eb = b.element.estimatedChapters ?? -1
+            if ea != eb { return ea > eb }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// Fontes que a atualização da biblioteca tenta, na ordem: idioma preferido da obra, fonte
+    /// preferida, mais capítulos no grafo (desconhecidas depois), referência principal, nome.
+    /// A atualização consulta uma por vez e só passa para a próxima se a anterior falhar ou vier
+    /// vazia (`LibraryChapterRefresh`).
     static func refsToLoad(
         work: UnifiedWork,
         filter: LanguageFilter,
         preferredLanguage: String?,
         preferredSourceId: String? = nil,
-        maxRefs: Int?
+        maxRefs: Int?,
+        graph: WorkGraph? = nil,
+        sources: SourceLookup = { SourceRouter.shared.getSource(id: $0) }
     ) -> [WorkSourceRef] {
-        func effectiveLanguages(_ ref: WorkSourceRef) -> [String] {
-            if !ref.languages.isEmpty { return ref.languages }
-            if let sourceLang = SourceRouter.shared.getSource(id: ref.sourceId)?.language {
-                return [sourceLang]
-            }
-            return ["all"]
-        }
+        let counts = graphCounts(for: work.refs, graph: graph)
+        let preferredBase = preferredLanguage.map(LanguageCode.base)
         func matchesPreferred(_ ref: WorkSourceRef) -> Bool {
-            guard let preferredLanguage else { return false }
-            return effectiveLanguages(ref).contains { language in
-                language == "all" || LanguageCode.base(language) == LanguageCode.base(preferredLanguage)
-            }
+            guard let preferredBase else { return false }
+            return languageBases(of: ref, sources: sources).contains { $0 == "all" || $0 == preferredBase }
         }
         func rank(_ ref: WorkSourceRef) -> Int {
             if matchesPreferred(ref) { return 0 }
-            let matchesFilter = effectiveLanguages(ref).contains { language in
-                language == "all" || filter.matches(language)
-            }
+            let matchesFilter = languageBases(of: ref, sources: sources).contains { $0 == "all" || filter.matches($0) }
             return matchesFilter ? 1 : 2
+        }
+        func count(_ ref: WorkSourceRef) -> Double? {
+            guard let byLanguage = counts[ref.id] else { return nil }
+            if let preferredBase { return byLanguage[preferredBase] }
+            return byLanguage.values.max()
         }
         let sorted = work.refs.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             if ra != rb { return ra < rb }
-            let aPreferredSource = preferredSourceId != nil && a.sourceId == preferredSourceId
-            let bPreferredSource = preferredSourceId != nil && b.sourceId == preferredSourceId
-            if aPreferredSource != bPreferredSource { return aPreferredSource }
-            let aPrimary = a.id == work.id
-            let bPrimary = b.id == work.id
-            if aPrimary != bPrimary { return aPrimary }
-            return a.sourceName < b.sourceName
+            return candidateOrder(a, b, countA: count(a), countB: count(b), workId: work.id, preferredSourceId: preferredSourceId)
         }
         var refs = sorted
         if preferredLanguage != nil {
-            let matching = sorted.filter { matchesPreferred($0) }
+            let matching = sorted.filter(matchesPreferred)
             if !matching.isEmpty { refs = matching }
         }
         if let maxRefs { refs = Array(refs.prefix(maxRefs)) }
         return refs
     }
 
-    /// Consulta as fontes da obra (as do idioma preferido primeiro, no máximo 6 ao mesmo tempo)
-    /// e procura a mesma obra no MangaDex para listar mais idiomas.
+    // MARK: - Carga
+
+    /// Enriquece a obra pelo grafo, monta o plano por idioma e consulta a principal de cada idioma
+    /// (no máximo 6 ao mesmo tempo), passando para a reserva quando a principal não serve.
     public func load() async {
-        let existingRefs = state.work.refs
-        let titleKeys = state.work.titleKeys
-        let titles = [state.work.title] + existingRefs.map(\.title)
-        let refs = Self.refsToLoad(
+        let graph = await graphProvider()
+        let graphWork = Self.graphWork(for: state.work, graph: graph)
+        if let graphWork {
+            for ref in Self.missingRefs(of: state.work, in: graphWork, excludedRefIds: excludedRefIds, sources: sources) {
+                state.merge(ref: ref, altTitles: [])
+            }
+        }
+        let plans = Self.languagePlans(
             work: state.work,
             filter: filter,
             preferredLanguage: preferredLanguage,
+            priorityLanguages: priorityLanguages,
             preferredSourceId: preferredSourceId,
-            maxRefs: maxRefs
+            excludedRefIds: excludedRefIds,
+            excludedSourceIds: excludedSourceIds,
+            counts: Self.graphCounts(for: state.work.refs, graph: graph),
+            sources: sources
         )
-        var pending = refs.makeIterator()
+        var scheduler = LoadScheduler(plans: plans, maxRefs: maxRefs)
+        updateStatuses(scheduler)
+
+        let existingRefs = state.work.refs
+        let titleKeys = state.work.titleKeys
+        let titles = [state.work.title] + existingRefs.map(\.title)
+        let sources = self.sources
 
         await withTaskGroup(of: SourceOutcome.self) { group in
-            if lookupOtherLanguages, !existingRefs.contains(where: { $0.sourceId == "mangadex" }) {
+            // O grafo já lista o MangaDex quando a obra existe lá: a busca por título só serve
+            // para obras que o inventário não conhece.
+            if lookupOtherLanguages, graphWork == nil, !existingRefs.contains(where: { $0.sourceId == "mangadex" }) {
+                didLookupOtherLanguages = true
                 pendingSources += 1
                 group.addTask {
-                    await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys)
+                    await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys, sources: sources)
                 }
             }
-            for _ in 0..<Self.maxConcurrentSources {
-                guard let ref = pending.next(), loadedRefIds.insert(ref.id).inserted else { break }
+            var inFlight = 0
+            while inFlight < Self.maxConcurrentSources, let ref = scheduler.next() {
+                inFlight += 1
                 pendingSources += 1
-                group.addTask { await Self.fetch(ref) }
+                requestedRefIds.append(ref.id)
+                group.addTask { await Self.fetch(ref, sources: sources) }
             }
             await publish()
 
             while let outcome = await group.next() {
                 pendingSources = max(0, pendingSources - 1)
                 apply(outcome)
+                if outcome.planned, let ref = outcome.ref {
+                    inFlight -= 1
+                    scheduler.complete(refId: ref.id, delivered: Self.deliveredLanguages(outcome, ref: ref))
+                    updateStatuses(scheduler)
+                }
                 await publish()
                 if Task.isCancelled {
                     group.cancelAll()
                     break
                 }
-                if let ref = pending.next(), loadedRefIds.insert(ref.id).inserted {
+                while inFlight < Self.maxConcurrentSources, let ref = scheduler.next() {
+                    inFlight += 1
                     pendingSources += 1
-                    group.addTask { await Self.fetch(ref) }
+                    requestedRefIds.append(ref.id)
+                    group.addTask { await Self.fetch(ref, sources: sources) }
                 }
             }
         }
         await publish()
+    }
+
+    /// Raízes dos idiomas em que a resposta trouxe capítulos ("all" = capítulo sem idioma).
+    private static func deliveredLanguages(_ outcome: SourceOutcome, ref: WorkSourceRef) -> Set<String> {
+        guard outcome.detail != nil else { return [] }
+        let normalized = WorkLoadState.normalize(outcome.chapters, ref: ref, sourceLanguage: outcome.sourceLanguage)
+        return Set(normalized.map { $0.language.map(LanguageCode.base) ?? "all" })
+    }
+
+    private func updateStatuses(_ scheduler: LoadScheduler) {
+        for status in scheduler.statuses { state.setLanguageStatus(status) }
     }
 
     // MARK: - Mesclagem (só na tarefa que chamou `load()`)
@@ -308,10 +565,12 @@ public final class WorkLoader {
         let altTitles: [String]
         let failure: String?
         let blocked: Bool
+        /// Veio do plano por idioma (e não da busca no MangaDex).
+        var planned = true
     }
 
-    private static func fetch(_ ref: WorkSourceRef) async -> SourceOutcome {
-        guard let source = SourceRouter.shared.getSource(id: ref.sourceId) else {
+    private static func fetch(_ ref: WorkSourceRef, sources: SourceLookup) async -> SourceOutcome {
+        guard let source = sources(ref.sourceId) else {
             return SourceOutcome(
                 ref: ref,
                 sourceLanguage: "all",
@@ -350,14 +609,14 @@ public final class WorkLoader {
     private static func lookupMultiLanguage(
         sourceId: String,
         titles: [String],
-        titleKeys: Set<String>
+        titleKeys: Set<String>,
+        sources: SourceLookup
     ) async -> SourceOutcome {
-        guard let source = SourceRouter.shared.getSource(id: sourceId) else {
-            return SourceOutcome(
-                ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
-                altTitles: [], failure: nil, blocked: false
-            )
-        }
+        let empty = SourceOutcome(
+            ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
+            altTitles: [], failure: nil, blocked: false, planned: false
+        )
+        guard let source = sources(sourceId) else { return empty }
         var seenQueries = Set<String>()
         var searchFailure: Error?
         for query in titles where seenQueries.insert(TitleKey.normalize(query)).inserted {
@@ -390,7 +649,8 @@ public final class WorkLoader {
                         chapters: chapters,
                         altTitles: match.altTitles,
                         failure: nil,
-                        blocked: false
+                        blocked: false,
+                        planned: false
                     )
                 } catch {
                     return SourceOutcome(
@@ -400,7 +660,8 @@ public final class WorkLoader {
                         chapters: [],
                         altTitles: [],
                         failure: "\(source.name): \(error.localizedDescription)",
-                        blocked: isBlocked(error)
+                        blocked: isBlocked(error),
+                        planned: false
                     )
                 }
             }
@@ -411,17 +672,93 @@ public final class WorkLoader {
                 ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
                 altTitles: [],
                 failure: "Busca em \(source.name): \(searchFailure.localizedDescription)",
-                blocked: false
+                blocked: false,
+                planned: false
             )
         }
-        return SourceOutcome(
-            ref: nil, sourceLanguage: "all", detail: nil, chapters: [],
-            altTitles: [], failure: nil, blocked: false
-        )
+        return empty
     }
 
     private static func isBlocked(_ error: Error) -> Bool {
         if case HTTPError.blocked = error { return true }
         return false
+    }
+}
+
+/// Decide qual referência consultar em seguida: a principal de cada idioma e, quando ela não
+/// serve, a próxima do mesmo idioma. Uma referência vai à rede uma vez só, mesmo que seja
+/// candidata em vários idiomas; a resposta vale para todos eles.
+struct LoadScheduler {
+    private struct Group {
+        let plan: LanguagePlan
+        var cursor = 0
+        var resolved = false
+    }
+
+    private var groups: [Group]
+    private var queue: [WorkSourceRef] = []
+    private var requested = Set<String>()
+    /// Idiomas (raiz) entregues por referência já respondida; vazio = falhou ou veio sem capítulos.
+    private var results: [String: Set<String>] = [:]
+    private let maxRefs: Int?
+
+    init(plans: [LanguagePlan], maxRefs: Int? = nil) {
+        self.groups = plans.map { Group(plan: $0) }
+        self.maxRefs = maxRefs
+        for index in groups.indices { advance(index) }
+    }
+
+    /// Próxima referência a consultar, na ordem dos idiomas.
+    mutating func next() -> WorkSourceRef? {
+        queue.isEmpty ? nil : queue.removeFirst()
+    }
+
+    /// Registra a resposta e, nos idiomas que esperavam por ela sem receber capítulos, passa para
+    /// a reserva.
+    mutating func complete(refId: String, delivered: Set<String>) {
+        results[refId] = delivered
+        for index in groups.indices {
+            let group = groups[index]
+            guard !group.resolved, group.cursor < group.plan.candidates.count,
+                  group.plan.candidates[group.cursor].id == refId else { continue }
+            advance(index)
+        }
+    }
+
+    var statuses: [LanguageSourceStatus] {
+        groups.map { group in
+            let candidates = group.plan.candidates
+            let current = group.cursor < candidates.count ? candidates[group.cursor].id : nil
+            let reserves = candidates.dropFirst(group.cursor + 1).map(\.id).filter { !requested.contains($0) }
+            return LanguageSourceStatus(
+                language: group.plan.language,
+                estimatedChapters: group.plan.estimatedChapters,
+                currentRefId: current,
+                reserveRefIds: reserves,
+                resolved: group.resolved
+            )
+        }
+    }
+
+    private mutating func advance(_ index: Int) {
+        while !groups[index].resolved, groups[index].cursor < groups[index].plan.candidates.count {
+            let ref = groups[index].plan.candidates[groups[index].cursor]
+            if let delivered = results[ref.id] {
+                let language = groups[index].plan.language
+                if language == "all" ? !delivered.isEmpty : delivered.contains(language) {
+                    groups[index].resolved = true
+                    return
+                }
+                groups[index].cursor += 1
+                continue
+            }
+            if !requested.contains(ref.id) {
+                // Teto de fontes atingido: o idioma fica sem a reserva.
+                if let maxRefs, requested.count >= maxRefs { return }
+                requested.insert(ref.id)
+                queue.append(ref)
+            }
+            return
+        }
     }
 }

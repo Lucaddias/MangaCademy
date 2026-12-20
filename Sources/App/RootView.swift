@@ -125,6 +125,8 @@ public struct RootView: View {
             AppLinks.indexLibrary(favorites, hidden: appSettings.protection.hidesContent)
         }
         .task { await SourceWebSession.purgeLegacyStoreOnce() }
+        // Grafo obra → fontes: carrega cedo (fora da thread principal) para o primeiro detalhe não esperar.
+        .task { _ = await WorkGraph.shared() }
         .task { NexusIntegration.resumeSync() }
         .task {
             if scenePhase == .active { await LibraryUpdater.shared.checkRecentOnOpen(context: modelContext) }

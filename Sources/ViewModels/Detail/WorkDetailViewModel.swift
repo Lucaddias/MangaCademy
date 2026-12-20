@@ -19,6 +19,8 @@ final class WorkDetailViewModel {
     private(set) var hasLoaded = false
     /// Alguma fonte marcou a obra como conteúdo adulto.
     private(set) var isAdult = false
+    /// Plano por idioma (chave = raiz do idioma): estimativa do grafo, fonte principal e reservas.
+    private(set) var languageStatus: [String: LanguageSourceStatus] = [:]
     var selectedLanguage: String?
 
     /// Scans e fontes escondidas (`ScanlatorFilter`) e fonte preferida nos capítulos repetidos.
@@ -32,6 +34,8 @@ final class WorkDetailViewModel {
     private var savedLanguage: String?
     private var localChapters: [SourceChapterItem] = []
     private var remoteChapters: [SourceChapterItem] = []
+    /// Cada carga ganha um número; respostas de uma carga substituída são ignoradas.
+    private var loadGeneration = 0
 
     var didUserPickLanguage: Bool { userPickedLanguage }
     var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
@@ -62,10 +66,24 @@ final class WorkDetailViewModel {
         Array(Set(rawChapters.flatMap(ScanlatorFilter.scanlators(of:)))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Fontes com capítulos carregados primeiro, depois as outras fontes conhecidas da obra
+    /// (reservas ainda não consultadas), para escolher a preferida ou esconder uma fonte.
     var chapterSourceIds: [String] {
         var seen: [String] = []
         for chapter in rawChapters where !seen.contains(chapter.sourceId) { seen.append(chapter.sourceId) }
+        for ref in work.refs where !seen.contains(ref.sourceId) { seen.append(ref.sourceId) }
         return seen
+    }
+
+    /// Fontes distintas conhecidas da obra (o grafo do inventário acrescenta as que faltam).
+    var knownSourceCount: Int { Set(work.refs.map(\.sourceId)).count }
+
+    /// Fonte principal do idioma e quantas reservas ainda há, para o cabeçalho dos capítulos.
+    func sourceSummary(for language: String) -> (name: String, reserves: Int)? {
+        guard let status = languageStatus[LanguageCode.base(language)],
+              let current = status.currentRefId,
+              let ref = work.refs.first(where: { $0.id == current }) else { return nil }
+        return (ref.sourceName, status.reserveRefIds.count)
     }
 
     func pickLanguage(_ language: String) {
@@ -110,9 +128,19 @@ final class WorkDetailViewModel {
         }
         regroup()
 
-        let loader = WorkLoader(work: work, filter: filter)
+        loadGeneration += 1
+        let generation = loadGeneration
+        let loader = WorkLoader(
+            work: work,
+            filter: filter,
+            priorityLanguages: [userPickedLanguage ? selectedLanguage : savedLanguage].compactMap { $0 },
+            preferredSourceId: preferredSourceId,
+            excludedRefIds: DetachedSourceRefs.ids(forWork: work.id),
+            excludedSourceIds: excludedSourceIds
+        )
         loader.onUpdate = { [weak self] state, pendingSources in
-            self?.apply(state: state, pendingSources: pendingSources)
+            guard let self, self.loadGeneration == generation else { return }
+            self.apply(state: state, pendingSources: pendingSources)
         }
         await loader.load()
         let result: DiagnosticEvent.Result
@@ -134,15 +162,23 @@ final class WorkDetailViewModel {
 
     /// Anexa uma fonte achada à mão e recarrega.
     func attach(_ ref: WorkSourceRef) async {
+        DetachedSourceRefs.remove(ref.id, forWork: work.id)
         work.merge(ref: ref, altTitles: [])
         await reload()
     }
 
-    /// Separa uma fonte unificada por engano.
+    /// Separa uma fonte unificada por engano. Fica lembrada para o grafo não juntá-la de novo.
     func detach(refId: String) async {
         guard work.refs.count > 1 else { return }
+        DetachedSourceRefs.add(refId, forWork: work.id)
         work.refs.removeAll { $0.id == refId }
         await reload()
+    }
+
+    /// Fontes escondidas no filtro de scans: não servem como principal de idioma.
+    private var excludedSourceIds: Set<String> {
+        let prefix = ScanlatorFilter.sourceKey("")
+        return Set(excluded.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
     }
 
     /// Usa a capa desta fonte.
@@ -160,6 +196,7 @@ final class WorkDetailViewModel {
         blockedRefs = state.blockedRefs
         remoteChapters = state.chapters
         isAdult = isAdult || state.isAdult
+        languageStatus = state.languageStatus
         regroup()
 
         if let merged = state.mergedDetail(filter: filter) {
@@ -338,15 +375,22 @@ final class WorkDetailViewModel {
     }
 
     func setExcluded(_ value: Set<String>, manga: Manga?, context: ModelContext) {
+        let previousSources = excludedSourceIds
         excluded = value
         manga?.excludedScanlators = value.sorted()
         try? context.save()
+        // Esconder ou mostrar uma fonte muda quem é a principal de cada idioma.
+        if hasLoaded, excludedSourceIds != previousSources { Task { await reload() } }
     }
 
     func setPreferredSource(_ value: String?, manga: Manga?, context: ModelContext) {
         preferredSourceId = value
         manga?.preferredSourceId = value
         try? context.save()
+        // A preferida vira a principal: se ela ainda não foi consultada, carrega de novo.
+        if hasLoaded, let value, !remoteChapters.contains(where: { $0.sourceId == value }) {
+            Task { await reload() }
+        }
     }
 
     func setCover(of ref: WorkSourceRef, manga: Manga?, context: ModelContext) {
@@ -357,5 +401,35 @@ final class WorkDetailViewModel {
             manga.customCoverPath = nil
             try? context.save()
         }
+    }
+}
+
+/// Referências que o usuário separou de cada obra. O grafo do inventário juntaria essas fontes de
+/// novo a cada abertura; guardar só os endereços (sem dados pessoais) basta para respeitar a escolha.
+enum DetachedSourceRefs {
+    private static let key = "detached_source_refs_v1"
+
+    static func ids(forWork workId: String, defaults: UserDefaults = .standard) -> Set<String> {
+        Set(all(defaults)[workId] ?? [])
+    }
+
+    static func add(_ refId: String, forWork workId: String, defaults: UserDefaults = .standard) {
+        var map = all(defaults)
+        var ids = Set(map[workId] ?? [])
+        ids.insert(refId)
+        map[workId] = ids.sorted()
+        defaults.set(map, forKey: key)
+    }
+
+    static func remove(_ refId: String, forWork workId: String, defaults: UserDefaults = .standard) {
+        var map = all(defaults)
+        guard var ids = map[workId], ids.contains(refId) else { return }
+        ids.removeAll { $0 == refId }
+        map[workId] = ids.isEmpty ? nil : ids
+        defaults.set(map, forKey: key)
+    }
+
+    private static func all(_ defaults: UserDefaults) -> [String: [String]] {
+        defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
     }
 }

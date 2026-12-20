@@ -473,7 +473,7 @@ public struct MangaDetailView: View {
                         OperationalDiagnostics.shared.activate("work_show_sources")
                         showSources = true
                     } label: {
-                        BadgeView(model.work.refs.count == 1 ? model.work.refs[0].sourceName : "\(model.work.refs.count) fontes", color: Theme.inkSecondary)
+                        BadgeView(model.knownSourceCount <= 1 ? (model.work.refs.first?.sourceName ?? "") : "\(model.knownSourceCount) fontes", color: Theme.inkSecondary)
                     }
                     .diagnosticControl("work_show_sources")
                     .buttonStyle(.plain)
@@ -710,6 +710,15 @@ public struct MangaDetailView: View {
                     if model.languages.count == 1, let language = model.selectedLanguage {
                         Text(LanguageCode.displayName(language))
                             .textRole(.caption)
+                    }
+                    if model.knownSourceCount > 1, let language = model.selectedLanguage,
+                       let source = model.sourceSummary(for: language) {
+                        // Uma fonte por idioma: a com mais capítulos; as outras ficam de reserva.
+                        Text(source.reserves > 0
+                             ? "\(source.name) · \(source.reserves) \(source.reserves == 1 ? "reserva" : "reservas")"
+                             : source.name)
+                            .textRole(.caption)
+                            .lineLimit(1)
                     }
                 }
                 if model.isLoading {
