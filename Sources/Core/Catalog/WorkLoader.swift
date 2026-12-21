@@ -345,7 +345,8 @@ public final class WorkLoader {
         countA: Double?,
         countB: Double?,
         workId: String,
-        preferredSourceId: String?
+        preferredSourceId: String?,
+        dedicatedFirst: Bool = false
     ) -> Bool {
         if let preferredSourceId {
             let pa = a.sourceId == preferredSourceId, pb = b.sourceId == preferredSourceId
@@ -357,6 +358,11 @@ public final class WorkLoader {
         case (nil, _?): return false
         default: break
         }
+        // Detalhe, sem contagem: a fonte dedicada ao idioma vem antes da multi-idioma, que costuma
+        // ter só parte dos capítulos de cada idioma (ex.: MangaDex com 4 capítulos em pt-BR), mesmo
+        // quando a multi-idioma é a referência principal da obra.
+        let aDedicated = a.languages.count == 1, bDedicated = b.languages.count == 1
+        if dedicatedFirst, countA == nil, aDedicated != bDedicated { return aDedicated }
         let aPrimary = a.id == workId, bPrimary = b.id == workId
         if aPrimary != bPrimary { return aPrimary }
         if a.sourceName != b.sourceName { return a.sourceName < b.sourceName }
@@ -390,7 +396,7 @@ public final class WorkLoader {
         var plans = order.map { base -> LanguagePlan in
             let candidates = groups[base, default: []].sorted { a, b in
                 candidateOrder(a, b, countA: counts[a.id]?[base], countB: counts[b.id]?[base],
-                               workId: work.id, preferredSourceId: preferredSourceId)
+                               workId: work.id, preferredSourceId: preferredSourceId, dedicatedFirst: true)
             }
             return LanguagePlan(
                 language: base,
@@ -547,7 +553,7 @@ public final class WorkLoader {
                 if outcome.planned, let ref = outcome.ref {
                     inFlight -= 1
                     inFlightIds.remove(ref.id)
-                    scheduler?.complete(refId: ref.id, delivered: Self.deliveredLanguages(outcome, ref: ref))
+                    scheduler?.complete(refId: ref.id, counts: Self.deliveredCounts(outcome, ref: ref))
                 }
                 if Task.isCancelled {
                     group.cancelAll()
@@ -582,11 +588,13 @@ public final class WorkLoader {
         return refs
     }
 
-    /// Raízes dos idiomas em que a resposta trouxe capítulos ("all" = capítulo sem idioma).
-    private static func deliveredLanguages(_ outcome: SourceOutcome, ref: WorkSourceRef) -> Set<String> {
-        guard outcome.detail != nil else { return [] }
+    /// Capítulos entregues por raiz de idioma ("all" = capítulo sem idioma).
+    private static func deliveredCounts(_ outcome: SourceOutcome, ref: WorkSourceRef) -> [String: Int] {
+        guard outcome.detail != nil else { return [:] }
         let normalized = WorkLoadState.normalize(outcome.chapters, ref: ref, sourceLanguage: outcome.sourceLanguage)
-        return Set(normalized.map { $0.language.map(LanguageCode.base) ?? "all" })
+        var counts: [String: Int] = [:]
+        for chapter in normalized { counts[chapter.language.map(LanguageCode.base) ?? "all", default: 0] += 1 }
+        return counts
     }
 
     private func updateStatuses() {
@@ -757,6 +765,8 @@ struct LoadScheduler {
         let plan: LanguagePlan
         var cursor = 0
         var resolved = false
+        /// Alguma fonte entregou capítulos, mas menos que o esperado: vale se as reservas acabarem.
+        var partial = false
         var active = true
     }
 
@@ -764,7 +774,9 @@ struct LoadScheduler {
     private var queue: [WorkSourceRef] = []
     private var requested = Set<String>()
     /// Idiomas (raiz) entregues por referência já respondida; vazio = falhou ou veio sem capítulos.
-    private var results: [String: Set<String>] = [:]
+    private var results: [String: [String: Int]] = [:]
+    /// Abaixo desta fração da estimativa do grafo, o idioma tenta também a próxima reserva.
+    static let minimumShare = 0.5
     private let maxRefs: Int?
 
     /// `activeLanguages`: raízes de idioma que podem ir à rede agora (`nil` = todas). Os outros
@@ -817,10 +829,14 @@ struct LoadScheduler {
         queue.isEmpty ? nil : queue.removeFirst()
     }
 
-    /// Registra a resposta e, nos idiomas que esperavam por ela sem receber capítulos, passa para
-    /// a reserva.
+    /// Registra a resposta e, nos idiomas que esperavam por ela sem receber capítulos (ou com bem
+    /// menos que o estimado), passa para a reserva.
     mutating func complete(refId: String, delivered: Set<String>) {
-        results[refId] = delivered
+        complete(refId: refId, counts: Dictionary(uniqueKeysWithValues: delivered.map { ($0, Int.max) }))
+    }
+
+    mutating func complete(refId: String, counts: [String: Int]) {
+        results[refId] = counts
         for index in groups.indices {
             let group = groups[index]
             guard !group.resolved, group.cursor < group.plan.candidates.count,
@@ -847,11 +863,27 @@ struct LoadScheduler {
     }
 
     private mutating func advance(_ index: Int) {
+        defer {
+            // Reservas esgotadas com entrega parcial: o idioma fica com o que veio.
+            if groups[index].cursor >= groups[index].plan.candidates.count, groups[index].partial {
+                groups[index].resolved = true
+            }
+        }
         while groups[index].active, !groups[index].resolved, groups[index].cursor < groups[index].plan.candidates.count {
             let ref = groups[index].plan.candidates[groups[index].cursor]
             if let delivered = results[ref.id] {
                 let language = groups[index].plan.language
-                if language == "all" ? !delivered.isEmpty : delivered.contains(language) {
+                let count = language == "all" ? delivered.values.reduce(0, { $0 &+ $1 }) : (delivered[language] ?? 0)
+                if count > 0 {
+                    // Bem abaixo do que o grafo estima (ex.: 4 de 200): mantém os capítulos e
+                    // consulta também a próxima fonte do idioma.
+                    let estimate = groups[index].plan.estimatedChapters ?? 0
+                    let hasReserve = groups[index].cursor + 1 < groups[index].plan.candidates.count
+                    if hasReserve, estimate >= 10, Double(count) < estimate * Self.minimumShare {
+                        groups[index].partial = true
+                        groups[index].cursor += 1
+                        continue
+                    }
                     groups[index].resolved = true
                     return
                 }

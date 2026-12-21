@@ -83,10 +83,11 @@ struct WorkLoaderPlanTests {
         return { byId[$0] }
     }
 
-    /// Grafo de teste: inglês com 352 na "big" e 1 na "small"; português com 351 na "ptbig".
+    /// Grafo de teste: inglês com 6 na "big" e 1 na "small"; português com 5 na "ptbig" e 3 na "ptsmall".
+    /// Escala pequena de propósito (estimativa < 10): a regra "bem abaixo do estimado" tem testes próprios.
     private let tsv = """
     big\tsmall\tptbig\tptsmall\tmd\tadultx
-    0|en|352|/obra\t1|en|1|/obra\t2|pt-BR|351|/obra\t3|pt-BR|100|/obra\t4|fr||md-uuid\t5|en|999|/obra
+    0|en|6|/obra\t1|en|1|/obra\t2|pt-BR|5|/obra\t3|pt-BR|3|/obra\t4|fr||md-uuid\t5|en|999|/obra
     """
 
     private var graph: WorkGraph { WorkGraph(tsv: Data(tsv.utf8)) }
@@ -109,7 +110,7 @@ struct WorkLoaderPlanTests {
         #expect(plans.map(\.language) == ["pt", "en"])
         #expect(plans[0].candidates.map(\.sourceId) == ["ptbig", "ptsmall"])
         #expect(plans[1].candidates.map(\.sourceId) == ["big", "small"])
-        #expect(plans[1].estimatedChapters == 352)
+        #expect(plans[1].estimatedChapters == 6)
     }
 
     @Test func preferredSourceWinsOverChapterCount() {
@@ -157,7 +158,7 @@ struct WorkLoaderPlanTests {
         #expect(en?.currentRefId == "big:/obra")
         #expect(en?.reserveRefIds == ["small:/obra"])
         #expect(en?.resolved == true)
-        #expect(loader.state.estimatedChapters(language: "en") == 352)
+        #expect(loader.state.estimatedChapters(language: "en") == 6)
     }
 
     @Test func fallsBackWhenPrimaryFailsIsBlockedOrEmpty() async {
@@ -302,7 +303,7 @@ struct WorkLoaderPlanTests {
         let pt = loader.state.languageStatus["pt"]
         #expect(pt?.active == false)
         #expect(pt?.resolved == false)
-        #expect(pt?.estimatedChapters == 351)
+        #expect(pt?.estimatedChapters == 5)
 
         await loader.loadLanguage("pt-BR")
         #expect(log.calls == ["big:/obra", "ptbig:/obra"])
@@ -370,5 +371,44 @@ struct WorkLoaderPlanTests {
         #expect(WorkSourceRef.chapterNumber(from: "Cap. 352") == 352)
         #expect(WorkSourceRef.chapterNumber(from: "Chapter 12.5 - Fim") == 12.5)
         #expect(WorkSourceRef.chapterNumber(from: "2024") == nil)
+    }
+
+    // MARK: - Fonte fraca não encerra o idioma
+
+    @Test func dedicatedSourceBeatsMultiLanguageWhenCountsAreUnknown() {
+        let multi = WorkSourceRef(sourceId: "md", sourceName: "MangaDex", remoteUrl: "/m", title: "Obra", coverUrl: nil, languages: ["pt-BR", "en", "ka"])
+        let dedicated = WorkSourceRef(sourceId: "nx", sourceName: "NexusToons", remoteUrl: "/n", title: "Obra", coverUrl: nil, languages: ["pt-BR"])
+        let refs = [multi, dedicated]
+        let plans = WorkLoader.languagePlans(
+            work: work(refs), filter: .all, preferredLanguage: "pt-BR", preferredSourceId: nil,
+            counts: [:], sources: { _ in nil }
+        )
+        #expect(plans.first { $0.language == "pt" }?.candidates.map(\.sourceId) == ["nx", "md"])
+    }
+
+    @Test func sourceFarBelowEstimateKeepsTryingReserves() {
+        let a = ref("weak", languages: ["pt-BR"]), b = ref("full", languages: ["pt-BR"])
+        let plan = LanguagePlan(language: "pt", candidates: [a, b], estimatedChapters: 200)
+        var scheduler = LoadScheduler(plans: [plan])
+        #expect(scheduler.next()?.sourceId == "weak")
+        // 4 de 200: não basta, consulta a próxima.
+        scheduler.complete(refId: a.id, counts: ["pt": 4])
+        #expect(scheduler.statuses.first?.resolved == false)
+        #expect(scheduler.next()?.sourceId == "full")
+        scheduler.complete(refId: b.id, counts: ["pt": 198])
+        #expect(scheduler.statuses.first?.resolved == true)
+    }
+
+    @Test func partialDeliveryCountsWhenReservesRunOut() {
+        let a = ref("weak", languages: ["pt-BR"]), b = ref("dead", languages: ["pt-BR"])
+        let plan = LanguagePlan(language: "pt", candidates: [a, b], estimatedChapters: 200)
+        var scheduler = LoadScheduler(plans: [plan])
+        _ = scheduler.next()
+        scheduler.complete(refId: a.id, counts: ["pt": 4])
+        _ = scheduler.next()
+        scheduler.complete(refId: b.id, counts: [:])
+        let status = scheduler.statuses.first
+        #expect(status?.resolved == true)
+        #expect(status?.exhausted == false)
     }
 }
