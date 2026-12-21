@@ -476,7 +476,8 @@ public final class WorkLoader {
             counts: Self.graphCounts(for: state.work.refs, graph: graph),
             sources: sources
         )
-        let active: Set<String>? = lazyLanguages ? Set(plans.prefix(1).map(\.language)) : nil
+        // "all" (fonte sem idioma conhecido) não tem aba: vai junto com o idioma inicial.
+        let active: Set<String>? = lazyLanguages ? Set(plans.prefix(1).map(\.language) + ["all"]) : nil
         scheduler = LoadScheduler(plans: plans, maxRefs: maxRefs, activeLanguages: active)
         updateStatuses()
 
@@ -515,13 +516,16 @@ public final class WorkLoader {
                 group.addTask { await extra() }
             }
             var inFlight = 0
+            var inFlightIds = Set<String>()
             for ref in takeReady(limit: Self.maxConcurrentSources) {
                 inFlight += 1
+                inFlightIds.insert(ref.id)
                 group.addTask { await Self.fetch(ref, sources: sources) }
             }
             if inFlight == 0, extra == nil, scheduler?.activateNextIfStalled() == true {
                 for ref in takeReady(limit: Self.maxConcurrentSources) {
                     inFlight += 1
+                    inFlightIds.insert(ref.id)
                     group.addTask { await Self.fetch(ref, sources: sources) }
                 }
             }
@@ -533,10 +537,14 @@ public final class WorkLoader {
                 apply(outcome)
                 if outcome.planned, let ref = outcome.ref {
                     inFlight -= 1
+                    inFlightIds.remove(ref.id)
                     scheduler?.complete(refId: ref.id, delivered: Self.deliveredLanguages(outcome, ref: ref))
                 }
                 if Task.isCancelled {
                     group.cancelAll()
+                    // Cancelada no meio: as consultas em voo voltam para a fila, para um
+                    // `loadLanguage` seguinte não deixar o idioma pendente para sempre.
+                    scheduler?.requeue(inFlightIds)
                     break
                 }
                 if inFlight == 0, scheduler?.hasQueued == false {
@@ -544,6 +552,7 @@ public final class WorkLoader {
                 }
                 for ref in takeReady(limit: Self.maxConcurrentSources - inFlight) {
                     inFlight += 1
+                    inFlightIds.insert(ref.id)
                     group.addTask { await Self.fetch(ref, sources: sources) }
                 }
                 updateStatuses()
@@ -785,6 +794,14 @@ struct LoadScheduler {
     }
 
     var hasQueued: Bool { !queue.isEmpty }
+
+    /// Devolve à fila referências pedidas que não chegaram a responder (carga cancelada).
+    mutating func requeue(_ refIds: Set<String>) {
+        guard !refIds.isEmpty else { return }
+        requested.subtract(refIds)
+        queue.removeAll { refIds.contains($0.id) }
+        for index in groups.indices { advance(index) }
+    }
 
     /// Próxima referência a consultar, na ordem dos idiomas.
     mutating func next() -> WorkSourceRef? {

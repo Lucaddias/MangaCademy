@@ -324,4 +324,27 @@ struct WorkLoaderPlanTests {
         #expect(loader.state.languageStatus["en"]?.exhausted == true)
         #expect(loader.state.chaptersByLanguage["pt-BR"]?.count == 4)
     }
+
+    @Test func requeueAfterCancelLetsTheLanguageLoadLater() {
+        let refs = [ref("big", languages: ["en"]), ref("small", languages: ["en"])]
+        let plan = LanguagePlan(language: "en", candidates: refs, estimatedChapters: 352)
+        var scheduler = LoadScheduler(plans: [plan])
+        #expect(scheduler.next()?.sourceId == "big")
+        #expect(scheduler.next() == nil)
+        // Carga cancelada com "big" em voo: ela volta para a fila em vez de travar o idioma.
+        scheduler.requeue(["big:/obra"])
+        #expect(scheduler.next()?.sourceId == "big")
+    }
+
+    @Test func lazyAlsoLoadsSourcesWithoutKnownLanguage() async {
+        let log = CallLog()
+        let sources = [PlanStubSource("big", language: "en", .chapters(5), log: log),
+                       PlanStubSource("multi", language: "all", .multi(["es": 3]), log: log)]
+        let refs = [ref("big", languages: ["en"]), ref("multi", "/m", languages: [])]
+        let loader = WorkLoader(work: work(refs), filter: .english, lazyLanguages: true, graph: noGraph, sources: lookup(sources))
+        await loader.load()
+        // A fonte sem idioma não tem aba para ser tocada: vai junto com o idioma inicial.
+        #expect(Set(log.calls) == ["big:/obra", "multi:/m"])
+        #expect(loader.state.chaptersByLanguage["es"]?.count == 3)
+    }
 }

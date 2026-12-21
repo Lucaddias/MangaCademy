@@ -44,7 +44,15 @@ final class WorkDetailViewModel {
     var didUserPickLanguage: Bool { userPickedLanguage }
     var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
     var canPersistSelectedLanguage: Bool {
-        userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
+        // Aba ainda não carregada guarda só a raiz ("pt"); o código salvo precisa ser o dos capítulos ("pt-BR").
+        if let selectedLanguage, isPendingLanguage(selectedLanguage) { return false }
+        return userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
+    }
+
+    /// Idioma que pode ser gravado na obra: nunca a raiz de uma aba que ainda não carregou.
+    var persistableSelectedLanguage: String? {
+        guard let selectedLanguage, !isPendingLanguage(selectedLanguage) else { return nil }
+        return selectedLanguage
     }
 
     init(work: UnifiedWork) {
@@ -230,7 +238,13 @@ final class WorkDetailViewModel {
     func apply(state: WorkLoadState, pendingSources: Int) {
         self.pendingSources = pendingSources
         self.loadedSourceCount = state.loadedSourceCount
+        // A capa escolhida na tela (`useCover`) não volta para a do loader a cada idioma carregado.
+        let cover = work.coverUrl, coverSource = work.coverSourceId
         work = state.work
+        if let cover {
+            work.coverUrl = cover
+            work.coverSourceId = coverSource
+        }
         failures = state.failures
         blockedRefs = state.blockedRefs
         remoteChapters = state.chapters
@@ -284,7 +298,9 @@ final class WorkDetailViewModel {
         var preferred = userPickedLanguage ? selectedLanguage : savedLanguage
         // Aba pendente usa a raiz ("pt"); depois de carregar, o código completo ("pt-BR").
         if let current = preferred, chaptersByLanguage[current] == nil,
-           let loaded = chaptersByLanguage.keys.first(where: { Self.base($0) == Self.base(current) }) {
+           let loaded = chaptersByLanguage.keys
+               .filter({ Self.base($0) == Self.base(current) })
+               .max(by: { (chaptersByLanguage[$0]?.count ?? 0, $1) < (chaptersByLanguage[$1]?.count ?? 0, $0) }) {
             preferred = loaded
             if userPickedLanguage { selectedLanguage = loaded }
         }
@@ -372,7 +388,7 @@ final class WorkDetailViewModel {
                 isFavorite: true
             )
             newManga.sourcesJSON = work.refsJSON
-            newManga.preferredLanguage = selectedLanguage
+            newManga.preferredLanguage = persistableSelectedLanguage
             newManga.excludedScanlators = Array(excluded)
             newManga.preferredSourceId = preferredSourceId
             newManga.chapterFlags = flags.rawValue

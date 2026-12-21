@@ -21,6 +21,9 @@ Branch `feat/obra-unica-por-idioma` (base `nbr/7-meta-90`), sem push e sem merge
 - Busca "Overgeared": um cartão com 31 fontes e 16 idiomas (antes ~10 cartões). O segundo cartão "Overgeared" EN que sobra é **outra obra**: a versão original de 2016 (arte de Yun Jun), "rebooted under the same name" pelo Team Argo. Separação correta. Ela aparece com 0 capítulos porque a única fonte (Zinmanga.net) responde 404.
 - Detalhe: "32 fontes"; Português (Brasil) 354 pela NexusToons · 2 reservas; abas Árabe 352/Inglês 352 só com estimativa; tocar Inglês carrega Asura Scans · 354 capítulos · 10 reservas.
 
+## Revisão independente (swarm)
+Revisor (senior-code-reviewer) aprovou: sem corrida entre `load()`/`loadLanguage()`, sem perda de progresso/histórico/downloads. Cinco achados menores corrigidos: não gravar a raiz "pt" de aba pendente em `preferredLanguage`; escolha determinística entre "pt-BR"/"pt-PT"; capa escolhida não reverte ao carregar outro idioma; consultas em voo voltam à fila se a carga for cancelada; fontes sem idioma conhecido ("all") carregam junto com o idioma inicial. Suíte final: 388 testes em 56 suítes com assinatura.
+
 ## Próximos passos
 - Busca: pular enriquecimento/fontes já cobertas pelo grafo (medir antes).
 - Validar a UI no aparelho; a lista "Fontes desta obra" pode ficar longa (35 no Overgeared).
