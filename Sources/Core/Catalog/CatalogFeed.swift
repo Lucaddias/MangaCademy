@@ -42,6 +42,8 @@ public final class CatalogFeed {
     public private(set) var verifyingCount = 0
     /// Obras escondidas pelo filtro de tag adulta.
     public private(set) var blockedCount = 0
+    /// Itens unidos direto pelo grafo, sem abrir a página da obra nem baixar a capa.
+    public private(set) var graphShortcuts = 0
     public private(set) var mode: Mode = .popular
     public private(set) var filter: LanguageFilter = .all
     /// Fonte única escolhida no Explorar; `nil` = todas as fontes do filtro.
@@ -204,6 +206,7 @@ public final class CatalogFeed {
         respondingSources = 0
         verifyingCount = 0
         blockedCount = 0
+        graphShortcuts = 0
         pending = []
         waitingByKey = [:]
         waitingCount = 0
@@ -496,6 +499,14 @@ public final class CatalogFeed {
 
     private func ingest(_ item: SourceMangaItem, source: MangaSource) {
         guard !merger.contains(refId: item.id) else { return }
+        // O grafo do inventário já liga o item a uma obra verificada de outra fonte: a página da
+        // obra (títulos, tags) e a capa só serviriam para decidir uma fusão que já está decidida.
+        // O grafo só tem obras sem conteúdo adulto, e a obra irmã já passou pela verificação.
+        if merger.verifiedGraphSibling(for: item) != nil {
+            graphShortcuts += 1
+            merger.add(item, sourceName: source.name, coverHash: nil, adultSource: false)
+            return
+        }
         // Já verificada antes (cache de 14 dias)
         if let cached = MetadataCache.shared.entry(for: item.id) {
             var enriched = item

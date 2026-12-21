@@ -339,6 +339,12 @@ public struct WorkMerger {
         return result
     }
 
+    /// Obra já aceita (não adulta, de outra fonte) que o grafo do inventário diz ser a mesma do
+    /// item. Com ela, abrir a página da obra ou baixar a capa do item não muda a fusão.
+    public func verifiedGraphSibling(for item: SourceMangaItem) -> Int? {
+        graphMatches(graphKey?(item.id), sourceId: item.sourceId).first { !works[$0].isAdult }
+    }
+
     /// Obras que o grafo do inventário liga ao item. Grupos que já têm uma entrada da mesma
     /// fonte ficam de fora: lá o grafo sozinho não basta (vale a regra de aliases recíprocos).
     private func graphMatches(_ key: String?, sourceId: String) -> [Int] {
