@@ -9,14 +9,25 @@ public struct WorkSourceRef: Codable, Hashable, Identifiable, Sendable {
     public let title: String
     public let coverUrl: String?
     public let languages: [String]
+    /// Número do último capítulo que a listagem da fonte mostrou (estimativa de quantos ela tem).
+    /// Serve para escolher a fonte principal do idioma quando a obra não está no grafo do inventário.
+    public let latestChapter: Double?
 
-    public init(sourceId: String, sourceName: String, remoteUrl: String, title: String, coverUrl: String?, languages: [String]) {
+    public init(sourceId: String, sourceName: String, remoteUrl: String, title: String, coverUrl: String?, languages: [String], latestChapter: Double? = nil) {
         self.sourceId = sourceId
         self.sourceName = sourceName
         self.remoteUrl = remoteUrl
         self.title = title
         self.coverUrl = coverUrl
         self.languages = languages
+        self.latestChapter = latestChapter
+    }
+
+    /// Primeiro número do nome do capítulo ("Cap. 352", "Chapter 12.5"); anos (1900+) ficam de fora.
+    public static func chapterNumber(from name: String?) -> Double? {
+        guard let name, let range = name.range(of: #"\d+(?:\.\d+)?"#, options: .regularExpression),
+              let value = Double(name[range]), value > 0, value < 1900 else { return nil }
+        return value
     }
 }
 
@@ -363,7 +374,8 @@ public struct WorkMerger {
             remoteUrl: item.remoteUrl,
             title: item.title,
             coverUrl: item.coverUrl,
-            languages: item.languages
+            languages: item.languages,
+            latestChapter: WorkSourceRef.chapterNumber(from: item.latestChapterName)
         )
         let sets = Self.concepts(for: item)
         var hash = coverHash

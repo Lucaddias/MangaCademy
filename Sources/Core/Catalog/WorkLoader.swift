@@ -296,14 +296,23 @@ public final class WorkLoader {
         return refs
     }
 
-    /// Contagem de capítulos do grafo para cada referência, por raiz de idioma.
+    /// Contagem de capítulos de cada referência, por raiz de idioma: a do grafo do inventário e,
+    /// para as que ele não conhece, o último capítulo que a listagem da fonte mostrou.
     static func graphCounts(for refs: [WorkSourceRef], graph: WorkGraph?) -> GraphCounts {
-        guard let graph else { return [:] }
         var counts: GraphCounts = [:]
         var cache: [Int: GraphWork] = [:]
         for ref in refs {
-            let found = cache.values.first { $0.refs.contains { $0.refId == ref.id } } ?? graph.work(forRefId: ref.id)
-            guard let found else { continue }
+            let found = graph.flatMap { graph in
+                cache.values.first { $0.refs.contains { $0.refId == ref.id } } ?? graph.work(forRefId: ref.id)
+            }
+            guard let found else {
+                if let latest = ref.latestChapter {
+                    for language in ref.languages where language != "all" {
+                        counts[ref.id, default: [:]][LanguageCode.base(language)] = latest
+                    }
+                }
+                continue
+            }
             cache[found.id] = found
             for graphRef in found.refs where graphRef.refId == ref.id {
                 guard let chapters = graphRef.chapters else { continue }

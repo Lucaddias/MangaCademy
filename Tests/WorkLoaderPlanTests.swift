@@ -347,4 +347,28 @@ struct WorkLoaderPlanTests {
         #expect(Set(log.calls) == ["big:/obra", "multi:/m"])
         #expect(loader.state.chaptersByLanguage["es"]?.count == 3)
     }
+
+    // MARK: - Obras fora do grafo
+
+    @Test func listingChapterNumberRanksSourcesOutsideTheGraph() {
+        let small = WorkSourceRef(sourceId: "a", sourceName: "A", remoteUrl: "/x", title: "Obra", coverUrl: nil, languages: ["en"], latestChapter: 12)
+        let big = WorkSourceRef(sourceId: "b", sourceName: "B", remoteUrl: "/y", title: "Obra", coverUrl: nil, languages: ["en"], latestChapter: 140)
+        let refs = [small, big]
+        let plans = WorkLoader.languagePlans(
+            work: work(refs), filter: .all, preferredLanguage: nil, preferredSourceId: nil,
+            counts: WorkLoader.graphCounts(for: refs, graph: nil), sources: { _ in nil }
+        )
+        #expect(plans.first?.candidates.map(\.sourceId) == ["b", "a"])
+        #expect(plans.first?.estimatedChapters == 140)
+    }
+
+    @Test func refsSavedBeforeLatestChapterStillDecode() throws {
+        let json = #"[{"sourceId":"a","sourceName":"A","remoteUrl":"/x","title":"Obra","languages":["en"]}]"#
+        let refs = UnifiedWork.refs(fromJSON: json)
+        #expect(refs.count == 1)
+        #expect(refs.first?.latestChapter == nil)
+        #expect(WorkSourceRef.chapterNumber(from: "Cap. 352") == 352)
+        #expect(WorkSourceRef.chapterNumber(from: "Chapter 12.5 - Fim") == 12.5)
+        #expect(WorkSourceRef.chapterNumber(from: "2024") == nil)
+    }
 }
