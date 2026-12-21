@@ -24,6 +24,14 @@ Branch `feat/obra-unica-por-idioma` (base `nbr/7-meta-90`), sem push e sem merge
 ## Revisão independente (swarm)
 Revisor (senior-code-reviewer) aprovou: sem corrida entre `load()`/`loadLanguage()`, sem perda de progresso/histórico/downloads. Cinco achados menores corrigidos: não gravar a raiz "pt" de aba pendente em `preferredLanguage`; escolha determinística entre "pt-BR"/"pt-PT"; capa escolhida não reverte ao carregar outro idioma; consultas em voo voltam à fila se a carga for cancelada; fontes sem idioma conhecido ("all") carregam junto com o idioma inicial. Suíte final: 388 testes em 56 suítes com assinatura.
 
+## Para todas as obras (2026-12-20, noite)
+Nada é específico do Overgeared: vale para as 45.389 obras do grafo (224.621 de 289.046 referências do inventário, 78%) e, sem o grafo, para qualquer obra unificada pela busca.
+- **Busca (`27477cb`):** item que o grafo liga a uma obra já verificada de outra fonte entra direto, sem abrir a página da obra nem baixar a capa (`CatalogFeed.graphShortcuts`).
+- **Obras fora do grafo (`9e2b484`):** cada referência guarda o último capítulo da listagem (`WorkSourceRef.latestChapter`, opcional e compatível com JSON salvo); a ordem por idioma usa esse número quando o grafo não sabe.
+- **Fonte fraca (`2a1a1f2`):** fonte que entrega menos da metade do estimado no idioma não encerra o idioma; a próxima reserva também é consultada e os capítulos se juntam (dedupe fica com a fonte mais completa). Sem contagem, a fonte dedicada ao idioma vem antes da multi-idioma no detalhe.
+- **Simulador:** "Solo Leveling" = 1 cartão (33 fontes, 33 idiomas); spin-offs separados; "Ascendência" e "Ragnarok" unidos. Em pt-BR a Manga Ball (200) deu 403 no simulador e a NexusToons não tem capítulos dessa obra, então fica o MangaDex (4) — melhor disponível.
+- Testes: 394 em 56 suítes com assinatura.
+
 ## Próximos passos
 - Busca: pular enriquecimento/fontes já cobertas pelo grafo (medir antes).
 - Validar a UI no aparelho; a lista "Fontes desta obra" pode ficar longa (35 no Overgeared).
