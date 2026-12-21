@@ -13,7 +13,14 @@ Branch `feat/obra-unica-por-idioma` (base `nbr/7-meta-90`), sem push e sem merge
 - Grafo inteiro: 224.621 → 117.729 consultas se todos os idiomas fossem abertos (−47,6%); obras com 10+ fontes: 67.604 → 30.710.
 - Testes: 384 em 56 suítes passaram com assinatura.
 
+## Um idioma por vez (commit `5381053`)
+- O detalhe consulta só a fonte principal do idioma inicial. Os outros idiomas aparecem como abas com a estimativa do grafo (chip apagado) e vão à rede ao tocar. Se o idioma inicial esgotar as fontes, o próximo entra sozinho.
+- Overgeared: 1 consulta ao abrir (antes 35 + busca no MangaDex), +1 por aba tocada.
+
+## Verificado no simulador (iPhone 18 Pro, iOS 27)
+- Busca "Overgeared": um cartão com 31 fontes e 16 idiomas (antes ~10 cartões). Sobrou um "Overgeared" EN de fonte única que o grafo não liga a essa obra (entrada extra de uma fonte já presente no grupo; a regra de mesma fonte não funde sem alias recíproco).
+- Detalhe: "32 fontes"; Português (Brasil) 354 pela NexusToons · 2 reservas; abas Árabe 352/Inglês 352 só com estimativa; tocar Inglês carrega Asura Scans · 354 capítulos · 10 reservas.
+
 ## Próximos passos
-- Carregar só o idioma selecionado e os outros ao tocar na aba (estimativa do grafo já existe em `languageStatus`).
 - Busca: pular enriquecimento/fontes já cobertas pelo grafo (medir antes).
 - Validar a UI no aparelho; a lista "Fontes desta obra" pode ficar longa (35 no Overgeared).
