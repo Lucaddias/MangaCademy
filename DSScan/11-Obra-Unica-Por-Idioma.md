@@ -11,14 +11,14 @@ Branch `feat/obra-unica-por-idioma` (base `nbr/7-meta-90`), sem push e sem merge
 ## Números
 - Overgeared: inglês passa de MangaDex (1 cap.) para Asura Scans (352). Consultas no detalhe: 35 refs conhecidas → 12 (uma por idioma) + reservas só quando necessário.
 - Grafo inteiro: 224.621 → 117.729 consultas se todos os idiomas fossem abertos (−47,6%); obras com 10+ fontes: 67.604 → 30.710.
-- Testes: 384 em 56 suítes passaram com assinatura.
+- Testes: 386 em 56 suítes passaram com assinatura após o carregamento por idioma (`5381053`).
 
 ## Um idioma por vez (commit `5381053`)
 - O detalhe consulta só a fonte principal do idioma inicial. Os outros idiomas aparecem como abas com a estimativa do grafo (chip apagado) e vão à rede ao tocar. Se o idioma inicial esgotar as fontes, o próximo entra sozinho.
 - Overgeared: 1 consulta ao abrir (antes 35 + busca no MangaDex), +1 por aba tocada.
 
 ## Verificado no simulador (iPhone 18 Pro, iOS 27)
-- Busca "Overgeared": um cartão com 31 fontes e 16 idiomas (antes ~10 cartões). Sobrou um "Overgeared" EN de fonte única que o grafo não liga a essa obra (entrada extra de uma fonte já presente no grupo; a regra de mesma fonte não funde sem alias recíproco).
+- Busca "Overgeared": um cartão com 31 fontes e 16 idiomas (antes ~10 cartões). O segundo cartão "Overgeared" EN que sobra é **outra obra**: a versão original de 2016 (arte de Yun Jun), "rebooted under the same name" pelo Team Argo. Separação correta. Ela aparece com 0 capítulos porque a única fonte (Zinmanga.net) responde 404.
 - Detalhe: "32 fontes"; Português (Brasil) 354 pela NexusToons · 2 reservas; abas Árabe 352/Inglês 352 só com estimativa; tocar Inglês carrega Asura Scans · 354 capítulos · 10 reservas.
 
 ## Próximos passos
