@@ -36,6 +36,10 @@ final class WorkDetailViewModel {
     private var remoteChapters: [SourceChapterItem] = []
     /// Cada carga ganha um número; respostas de uma carga substituída são ignoradas.
     private var loadGeneration = 0
+    /// Carga atual: idiomas ainda não consultados são pedidos a ela ao tocar na aba.
+    private var loader: WorkLoader?
+    /// Cargas do mesmo `WorkLoader` rodam uma depois da outra (ele não aceita duas ao mesmo tempo).
+    private var loadChain: Task<Void, Never>?
 
     var didUserPickLanguage: Bool { userPickedLanguage }
     var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
@@ -89,6 +93,35 @@ final class WorkDetailViewModel {
     func pickLanguage(_ language: String) {
         userPickedLanguage = true
         selectedLanguage = language
+        requestLanguageIfNeeded(language)
+    }
+
+    /// Idioma que o plano conhece mas ainda não foi à rede (só a estimativa do grafo).
+    func isPendingLanguage(_ language: String) -> Bool {
+        chaptersByLanguage[language] == nil && languageStatus[Self.base(language)].map { !$0.resolved && !$0.exhausted } == true
+    }
+
+    /// Capítulos estimados pelo grafo para um idioma ainda não carregado.
+    func estimatedCount(for language: String) -> Int? {
+        languageStatus[Self.base(language)]?.estimatedChapters.map { Int($0) }
+    }
+
+    private static func base(_ language: String) -> String {
+        language == "all" ? "all" : LanguageCode.base(language)
+    }
+
+    /// Consulta a principal do idioma (e as reservas, se precisar) quando ela ainda não foi pedida.
+    private func requestLanguageIfNeeded(_ language: String) {
+        guard let loader, let status = languageStatus[Self.base(language)], !status.active else { return }
+        languageStatus[Self.base(language)]?.active = true
+        pendingSources += 1
+        let previous = loadChain
+        let generation = loadGeneration
+        loadChain = Task { [weak self] in
+            await previous?.value
+            guard let self, self.loadGeneration == generation else { return }
+            await loader.loadLanguage(language)
+        }
     }
 
     func seedLocalSnapshot(
@@ -136,13 +169,17 @@ final class WorkDetailViewModel {
             priorityLanguages: [userPickedLanguage ? selectedLanguage : savedLanguage].compactMap { $0 },
             preferredSourceId: preferredSourceId,
             excludedRefIds: DetachedSourceRefs.ids(forWork: work.id),
-            excludedSourceIds: excludedSourceIds
+            excludedSourceIds: excludedSourceIds,
+            lazyLanguages: true
         )
+        self.loader = loader
         loader.onUpdate = { [weak self] state, pendingSources in
             guard let self, self.loadGeneration == generation else { return }
             self.apply(state: state, pendingSources: pendingSources)
         }
-        await loader.load()
+        let task = Task { await loader.load() }
+        loadChain = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         let result: DiagnosticEvent.Result
         if Task.isCancelled { result = .abandoned }
         else if !chapters.isEmpty { result = .success }
@@ -156,6 +193,8 @@ final class WorkDetailViewModel {
         failures = []
         remoteChapters = []
         loadedSourceCount = 0
+        languageStatus = [:]
+        loader = nil
         regroup()
         await load(filter: filter, savedLanguage: userPickedLanguage ? selectedLanguage : savedLanguage)
     }
@@ -235,8 +274,24 @@ final class WorkDetailViewModel {
         let visible = rawChapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
         chaptersByLanguage = SourceAggregator.shared.chaptersByLanguage(visible, preferredSourceId: preferredSourceId)
         languages = SourceAggregator.shared.sortedLanguages(chaptersByLanguage, filter: filter)
-        let preferred = userPickedLanguage ? selectedLanguage : savedLanguage
-        if let preferred, chaptersByLanguage[preferred] != nil {
+        // Idiomas do plano ainda não consultados: aparecem com a estimativa e carregam ao tocar.
+        let loadedBases = Set(languages.map(Self.base))
+        let pending = languageStatus.values
+            .filter { !$0.resolved && !$0.exhausted && $0.language != "all" && !loadedBases.contains($0.language) }
+            .sorted { ($0.estimatedChapters ?? -1, $1.language) > ($1.estimatedChapters ?? -1, $0.language) }
+            .map(\.language)
+        languages += pending
+        var preferred = userPickedLanguage ? selectedLanguage : savedLanguage
+        // Aba pendente usa a raiz ("pt"); depois de carregar, o código completo ("pt-BR").
+        if let current = preferred, chaptersByLanguage[current] == nil,
+           let loaded = chaptersByLanguage.keys.first(where: { Self.base($0) == Self.base(current) }) {
+            preferred = loaded
+            if userPickedLanguage { selectedLanguage = loaded }
+        }
+        if let current = preferred, chaptersByLanguage[current] == nil, pending.contains(Self.base(current)) {
+            preferred = Self.base(current)
+        }
+        if let preferred, chaptersByLanguage[preferred] != nil || pending.contains(preferred) {
             selectedLanguage = preferred
         } else if let preferred, pendingSources > 0 {
             selectedLanguage = preferred

@@ -681,15 +681,19 @@ public struct MangaDetailView: View {
 
     private func languageChip(_ language: String) -> some View {
         let selected = model.selectedLanguage == language
-        let count = model.chaptersByLanguage[language]?.count ?? 0
+        let pending = model.isPendingLanguage(language)
+        // Idioma ainda não consultado: mostra a estimativa do grafo e carrega ao tocar.
+        let count = pending ? (model.estimatedCount(for: language) ?? 0) : (model.chaptersByLanguage[language]?.count ?? 0)
         return Button {
             OperationalDiagnostics.shared.activate("work_pick_language")
             withAnimation(.snappy) { model.pickLanguage(language) }
         } label: {
-            Chip(title: LanguageCode.displayName(language), count: count, isSelected: selected)
+            Chip(title: LanguageCode.displayName(language), count: pending ? model.estimatedCount(for: language) : count, isSelected: selected, muted: pending && !selected)
         }.diagnosticControl("work_pick_language")
         .buttonStyle(.plain)
-        .accessibilityLabel("\(LanguageCode.displayName(language)), \(count) capítulos")
+        .accessibilityLabel(pending
+            ? "\(LanguageCode.displayName(language)), cerca de \(count) capítulos, toque para carregar"
+            : "\(LanguageCode.displayName(language)), \(count) capítulos")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

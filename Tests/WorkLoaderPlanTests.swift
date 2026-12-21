@@ -285,4 +285,43 @@ struct WorkLoaderPlanTests {
         #expect(DetachedSourceRefs.ids(forWork: "w", defaults: defaults) == ["b:/2"])
         #expect(DetachedSourceRefs.ids(forWork: "outra", defaults: defaults).isEmpty)
     }
+
+    // MARK: - Um idioma por vez (detalhe)
+
+    @Test func lazyLoadsOnlyFirstLanguageUntilTabIsTapped() async {
+        let log = CallLog()
+        let sources = [PlanStubSource("big", language: "en", .chapters(5), log: log),
+                       PlanStubSource("small", language: "en", .chapters(1), log: log),
+                       PlanStubSource("ptbig", language: "pt-BR", .chapters(4), log: log)]
+        let refs = [ref("small", languages: ["en"]), ref("big", languages: ["en"]), ref("ptbig", languages: ["pt-BR"])]
+        let loader = WorkLoader(work: work(refs), filter: .english, lazyLanguages: true, graph: graphProvider, sources: lookup(sources))
+        await loader.load()
+
+        // Só a principal do idioma inicial foi à rede; o português espera com a estimativa do grafo.
+        #expect(log.calls == ["big:/obra"])
+        let pt = loader.state.languageStatus["pt"]
+        #expect(pt?.active == false)
+        #expect(pt?.resolved == false)
+        #expect(pt?.estimatedChapters == 351)
+
+        await loader.loadLanguage("pt-BR")
+        #expect(log.calls == ["big:/obra", "ptbig:/obra"])
+        #expect(loader.state.chaptersByLanguage["pt-BR"]?.count == 4)
+        #expect(loader.state.languageStatus["pt"]?.resolved == true)
+    }
+
+    @Test func lazyMovesToNextLanguageWhenFirstHasNoWorkingSource() async {
+        let log = CallLog()
+        let sources = [PlanStubSource("big", language: "en", .fail, log: log),
+                       PlanStubSource("small", language: "en", .empty, log: log),
+                       PlanStubSource("ptbig", language: "pt-BR", .chapters(4), log: log)]
+        let refs = [ref("big", languages: ["en"]), ref("small", languages: ["en"]), ref("ptbig", languages: ["pt-BR"])]
+        let loader = WorkLoader(work: work(refs), filter: .english, lazyLanguages: true, graph: graphProvider, sources: lookup(sources))
+        await loader.load()
+
+        // Inglês esgotou (principal e reserva): o próximo idioma entra sozinho para a tela não ficar vazia.
+        #expect(log.calls == ["big:/obra", "small:/obra", "ptbig:/obra"])
+        #expect(loader.state.languageStatus["en"]?.exhausted == true)
+        #expect(loader.state.chaptersByLanguage["pt-BR"]?.count == 4)
+    }
 }

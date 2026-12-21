@@ -170,6 +170,10 @@ public struct LanguageSourceStatus: Sendable, Equatable {
     public var reserveRefIds: [String]
     /// Alguma fonte do idioma já entregou capítulos.
     public var resolved: Bool
+    /// O idioma já foi pedido (só idiomas ativos vão à rede; os outros esperam o toque na aba).
+    public var active: Bool = true
+    /// Todas as fontes do idioma foram tentadas sem capítulos.
+    public var exhausted: Bool = false
 }
 
 /// Carrega uma obra unificada, uma fonte por idioma (sem UI).
@@ -222,6 +226,9 @@ public final class WorkLoader {
     private let excludedSourceIds: Set<String>
     private let graphProvider: GraphProvider
     private let sources: SourceLookup
+    /// Só o primeiro idioma do plano vai à rede; os outros esperam `loadLanguage(_:)`.
+    private let lazyLanguages: Bool
+    private var scheduler: LoadScheduler?
     private static let maxConcurrentSources = 6
 
     public init(
@@ -234,9 +241,11 @@ public final class WorkLoader {
         maxRefs: Int? = nil,
         excludedRefIds: Set<String> = [],
         excludedSourceIds: Set<String> = [],
+        lazyLanguages: Bool = false,
         graph: @escaping GraphProvider = { await WorkGraph.shared() },
         sources: @escaping SourceLookup = { SourceRouter.shared.getSource(id: $0) }
     ) {
+        self.lazyLanguages = lazyLanguages
         self.state = WorkLoadState(work: work)
         self.filter = filter
         self.lookupOtherLanguages = lookupOtherLanguages
@@ -467,31 +476,56 @@ public final class WorkLoader {
             counts: Self.graphCounts(for: state.work.refs, graph: graph),
             sources: sources
         )
-        var scheduler = LoadScheduler(plans: plans, maxRefs: maxRefs)
-        updateStatuses(scheduler)
+        let active: Set<String>? = lazyLanguages ? Set(plans.prefix(1).map(\.language)) : nil
+        scheduler = LoadScheduler(plans: plans, maxRefs: maxRefs, activeLanguages: active)
+        updateStatuses()
 
         let existingRefs = state.work.refs
         let titleKeys = state.work.titleKeys
         let titles = [state.work.title] + existingRefs.map(\.title)
         let sources = self.sources
+        // O grafo já lista o MangaDex quando a obra existe lá: a busca por título só serve
+        // para obras que o inventário não conhece.
+        let lookup = lookupOtherLanguages && graphWork == nil && !existingRefs.contains(where: { $0.sourceId == "mangadex" })
+        if lookup { didLookupOtherLanguages = true }
+        var extra: (@Sendable () async -> SourceOutcome)?
+        if lookup {
+            extra = { @Sendable in
+                await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys, sources: sources)
+            }
+        }
+        await pump(extra: extra)
+    }
 
+    /// Carrega um idioma que ficou esperando (toque na aba): a principal dele e, se falhar, as
+    /// reservas. Deve ser chamado depois de `load()` terminar, nunca ao mesmo tempo.
+    public func loadLanguage(_ language: String) async {
+        let base = language == "all" ? "all" : LanguageCode.base(language)
+        guard scheduler?.activate(base) == true else { return }
+        updateStatuses()
+        await pump(extra: nil)
+    }
+
+    /// Consulta o que o agendador liberar (no máximo 6 ao mesmo tempo) até não sobrar nada.
+    private func pump(extra: (@Sendable () async -> SourceOutcome)?) async {
+        let sources = self.sources
         await withTaskGroup(of: SourceOutcome.self) { group in
-            // O grafo já lista o MangaDex quando a obra existe lá: a busca por título só serve
-            // para obras que o inventário não conhece.
-            if lookupOtherLanguages, graphWork == nil, !existingRefs.contains(where: { $0.sourceId == "mangadex" }) {
-                didLookupOtherLanguages = true
+            if let extra {
                 pendingSources += 1
-                group.addTask {
-                    await Self.lookupMultiLanguage(sourceId: "mangadex", titles: titles, titleKeys: titleKeys, sources: sources)
-                }
+                group.addTask { await extra() }
             }
             var inFlight = 0
-            while inFlight < Self.maxConcurrentSources, let ref = scheduler.next() {
+            for ref in takeReady(limit: Self.maxConcurrentSources) {
                 inFlight += 1
-                pendingSources += 1
-                requestedRefIds.append(ref.id)
                 group.addTask { await Self.fetch(ref, sources: sources) }
             }
+            if inFlight == 0, extra == nil, scheduler?.activateNextIfStalled() == true {
+                for ref in takeReady(limit: Self.maxConcurrentSources) {
+                    inFlight += 1
+                    group.addTask { await Self.fetch(ref, sources: sources) }
+                }
+            }
+            updateStatuses()
             await publish()
 
             while let outcome = await group.next() {
@@ -499,23 +533,35 @@ public final class WorkLoader {
                 apply(outcome)
                 if outcome.planned, let ref = outcome.ref {
                     inFlight -= 1
-                    scheduler.complete(refId: ref.id, delivered: Self.deliveredLanguages(outcome, ref: ref))
-                    updateStatuses(scheduler)
+                    scheduler?.complete(refId: ref.id, delivered: Self.deliveredLanguages(outcome, ref: ref))
                 }
-                await publish()
                 if Task.isCancelled {
                     group.cancelAll()
                     break
                 }
-                while inFlight < Self.maxConcurrentSources, let ref = scheduler.next() {
+                if inFlight == 0, scheduler?.hasQueued == false {
+                    _ = scheduler?.activateNextIfStalled()
+                }
+                for ref in takeReady(limit: Self.maxConcurrentSources - inFlight) {
                     inFlight += 1
-                    pendingSources += 1
-                    requestedRefIds.append(ref.id)
                     group.addTask { await Self.fetch(ref, sources: sources) }
                 }
+                updateStatuses()
+                await publish()
             }
         }
         await publish()
+    }
+
+    /// Tira do agendador até `limit` referências prontas e as conta como pendentes.
+    private func takeReady(limit: Int) -> [WorkSourceRef] {
+        var refs: [WorkSourceRef] = []
+        while refs.count < limit, let ref = scheduler?.next() {
+            refs.append(ref)
+            pendingSources += 1
+            requestedRefIds.append(ref.id)
+        }
+        return refs
     }
 
     /// Raízes dos idiomas em que a resposta trouxe capítulos ("all" = capítulo sem idioma).
@@ -525,8 +571,8 @@ public final class WorkLoader {
         return Set(normalized.map { $0.language.map(LanguageCode.base) ?? "all" })
     }
 
-    private func updateStatuses(_ scheduler: LoadScheduler) {
-        for status in scheduler.statuses { state.setLanguageStatus(status) }
+    private func updateStatuses() {
+        for status in scheduler?.statuses ?? [] { state.setLanguageStatus(status) }
     }
 
     // MARK: - Mesclagem (só na tarefa que chamou `load()`)
@@ -693,6 +739,7 @@ struct LoadScheduler {
         let plan: LanguagePlan
         var cursor = 0
         var resolved = false
+        var active = true
     }
 
     private var groups: [Group]
@@ -702,11 +749,42 @@ struct LoadScheduler {
     private var results: [String: Set<String>] = [:]
     private let maxRefs: Int?
 
-    init(plans: [LanguagePlan], maxRefs: Int? = nil) {
-        self.groups = plans.map { Group(plan: $0) }
+    /// `activeLanguages`: raízes de idioma que podem ir à rede agora (`nil` = todas). Os outros
+    /// idiomas ficam no plano, com estimativa e fontes, até `activate(_:)`.
+    init(plans: [LanguagePlan], maxRefs: Int? = nil, activeLanguages: Set<String>? = nil) {
+        self.groups = plans.map { plan in
+            var group = Group(plan: plan)
+            group.active = activeLanguages?.contains(plan.language) ?? true
+            return group
+        }
         self.maxRefs = maxRefs
         for index in groups.indices { advance(index) }
     }
+
+    /// Libera um idioma para ir à rede (toque na aba). Devolve `false` se ele não está no plano.
+    @discardableResult
+    mutating func activate(_ language: String) -> Bool {
+        guard let index = groups.firstIndex(where: { $0.plan.language == language }) else { return false }
+        if !groups[index].active {
+            groups[index].active = true
+            advance(index)
+        }
+        return true
+    }
+
+    /// Nenhum idioma ativo entregou capítulos e todos já esgotaram as fontes: libera o próximo
+    /// idioma do plano (para a tela não ficar vazia quando o idioma inicial não funciona).
+    mutating func activateNextIfStalled() -> Bool {
+        let active = groups.filter(\.active)
+        guard queue.isEmpty, !active.contains(where: \.resolved),
+              active.allSatisfy({ $0.cursor >= $0.plan.candidates.count }),
+              let index = groups.firstIndex(where: { !$0.active }) else { return false }
+        groups[index].active = true
+        advance(index)
+        return true
+    }
+
+    var hasQueued: Bool { !queue.isEmpty }
 
     /// Próxima referência a consultar, na ordem dos idiomas.
     mutating func next() -> WorkSourceRef? {
@@ -735,13 +813,15 @@ struct LoadScheduler {
                 estimatedChapters: group.plan.estimatedChapters,
                 currentRefId: current,
                 reserveRefIds: reserves,
-                resolved: group.resolved
+                resolved: group.resolved,
+                active: group.active,
+                exhausted: !group.resolved && group.cursor >= candidates.count
             )
         }
     }
 
     private mutating func advance(_ index: Int) {
-        while !groups[index].resolved, groups[index].cursor < groups[index].plan.candidates.count {
+        while groups[index].active, !groups[index].resolved, groups[index].cursor < groups[index].plan.candidates.count {
             let ref = groups[index].plan.candidates[groups[index].cursor]
             if let delivered = results[ref.id] {
                 let language = groups[index].plan.language
