@@ -185,6 +185,32 @@ public enum ReaderOrientation: Int, CaseIterable, Identifiable {
     }
 }
 
+/// Economia de dados no leitor: imagens leves (MangaDex `data-saver`) e menos pré-carga.
+public enum DataSaverMode: String, CaseIterable, Identifiable {
+    /// Liga sozinho em dados móveis ou com o Modo de Economia de Dados do iOS.
+    case automatic
+    case on
+    case off
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .automatic: return "Automático (dados móveis)"
+        case .on: return "Sempre"
+        case .off: return "Nunca"
+        }
+    }
+
+    public func isActive(prefersDataSaving: Bool) -> Bool {
+        switch self {
+        case .automatic: return prefersDataSaving
+        case .on: return true
+        case .off: return false
+        }
+    }
+}
+
 public enum ColorFilterBlend: String, CaseIterable, Identifiable {
     case normal, multiply, screen, overlay, lighten, darken
 
@@ -247,6 +273,8 @@ public final class ReaderSettings {
     /// Páginas baixadas antes de chegar nelas.
     public var preloadCount: Int { didSet { set(preloadCount, "reader_preload_count") } }
     public var preloadOnlyOnWifi: Bool { didSet { set(preloadOnlyOnWifi, "reader_preload_wifi") } }
+    /// Imagens mais leves (quando a fonte oferece) e menos pré-carga.
+    public var dataSaver: DataSaverMode { didSet { set(dataSaver.rawValue, "reader_data_saver") } }
     public var alwaysShowTransition: Bool { didSet { set(alwaysShowTransition, "reader_always_transition") } }
     /// Já mostrou a explicação das zonas de toque.
     public var tapZonesExplained: Bool { didSet { set(tapZonesExplained, "reader_tap_zones_explained") } }
@@ -278,8 +306,14 @@ public final class ReaderSettings {
         skipDuplicates = value("reader_skip_dupes", false)
         preloadCount = value("reader_preload_count", 4)
         preloadOnlyOnWifi = value("reader_preload_wifi", false)
+        dataSaver = DataSaverMode(rawValue: value("reader_data_saver", "")) ?? .off
         alwaysShowTransition = value("reader_always_transition", false)
         tapZonesExplained = value("reader_tap_zones_explained", false)
+    }
+
+    /// Economia de dados valendo agora (no automático, depende da conexão).
+    public func isDataSaverActive(prefersDataSaving: Bool = NetworkMonitor.shared.prefersDataSaving) -> Bool {
+        dataSaver.isActive(prefersDataSaving: prefersDataSaving)
     }
 
     public var colorFilterColor: Color {

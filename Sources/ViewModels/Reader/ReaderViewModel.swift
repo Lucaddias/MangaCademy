@@ -31,7 +31,8 @@ final class ReaderViewModel {
     private var sessionReadChapters: Set<Int> = []
     private var lastChapterIndex: Int?
     private var lastTick = Date()
-    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private let prefetcher = ReaderPrefetcher()
+    @ObservationIgnored private var nextChapterTask: Task<Void, Never>?
 
     init(
         mangaId: String,
@@ -65,8 +66,11 @@ final class ReaderViewModel {
 
     func endSession() {
         readerActive = false
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        // Fechar o leitor para a pré-carga e a busca do próximo capítulo (bytes que ninguém vai ver).
+        prefetcher.cancelAll()
+        nextChapterTask?.cancel()
+        nextChapterTask = nil
+        loadingNextIndex = nil
         saveProgress()
         updateCacheRetention(closing: true)
         AutoDownloader.deleteRead(
@@ -216,8 +220,9 @@ final class ReaderViewModel {
         defer { diagnostics.end(operation, result) }
         // Ao trocar de capítulo, guarda onde o anterior parou.
         saveProgress()
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        prefetcher.cancelAll()
+        nextChapterTask?.cancel()
+        nextChapterTask = nil
         guard allChapters.indices.contains(index) else {
             result = .unavailable
             errorMessage = "Capítulo indisponível"
@@ -258,24 +263,33 @@ final class ReaderViewModel {
     }
 
     private func loadSegment(_ index: Int) async throws -> ReaderSegment {
-        let pages = try await ChapterPageProvider.pages(for: allChapters[index], mangaId: mangaId)
+        let pages = try await ChapterPageProvider.pages(for: allChapters[index], mangaId: mangaId, dataSaver: settings.isDataSaverActive())
         return ReaderSegment(chapterIndex: index, pages: pages)
     }
 
     /// Carrega o próximo capítulo no fim da lista, para a leitura continuar sem parar.
     func appendNextChapter(force: Bool = false) {
-        guard let last = segments.last, loadingNextIndex == nil,
+        guard readerActive, let last = segments.last, loadingNextIndex == nil,
               let next = nextChapterIndex(after: last.chapterIndex) else { return }
         if !force && nextLoadError != nil { return }
         loadingNextIndex = next
         nextLoadError = nil
-        Task {
+        nextChapterTask = Task {
             let diagnostics = OperationalDiagnostics.shared
             let operation = diagnostics.begin("next_chapter_page_list", screen: "reader")
             var result: DiagnosticEvent.Result = .abandoned
-            defer { diagnostics.end(operation, result) }
+            defer {
+                diagnostics.end(operation, result)
+                // Uma carga cancelada não pode limpar o estado da carga que a substituiu.
+                if !Task.isCancelled {
+                    loadingNextIndex = nil
+                    nextChapterTask = nil
+                    prefetchAhead()
+                }
+            }
             do {
                 let segment = try await loadSegment(next)
+                guard !Task.isCancelled else { return }
                 if readerActive && segments.last?.chapterIndex == last.chapterIndex {
                     result = .success
                     segments.append(segment)
@@ -284,9 +298,8 @@ final class ReaderViewModel {
                 }
             } catch {
                 result = .classify(error)
-                nextLoadError = error.localizedDescription
+                if readerActive && !Task.isCancelled { nextLoadError = error.localizedDescription }
             }
-            loadingNextIndex = nil
         }
     }
 
@@ -324,21 +337,17 @@ final class ReaderViewModel {
 
     /// Baixa para o disco as próximas páginas antes de chegar nelas.
     private func prefetchAhead() {
-        prefetchTask?.cancel()
-        prefetchTask = nil
-        guard settings.preloadCount > 0, !settings.preloadOnlyOnWifi || NetworkMonitor.shared.isOnWifi else { return }
-        let all = items
-        guard let current = currentItem, let index = all.firstIndex(of: current) else { return }
-        let upcoming = all.dropFirst(index + 1).compactMap(\.page).prefix(settings.preloadCount).filter { page in
-            URL(string: page.imageUrl)?.isFileURL == false
+        let ahead = ReaderPreloadPolicy.pagesAhead(
+            setting: settings.preloadCount,
+            onlyOnWifi: settings.preloadOnlyOnWifi,
+            onWifi: NetworkMonitor.shared.isOnWifi,
+            dataSaver: settings.isDataSaverActive()
+        )
+        guard readerActive, let current = currentDisplay else {
+            prefetcher.update([])
+            return
         }
-        guard !upcoming.isEmpty else { return }
-        prefetchTask = Task {
-            for page in upcoming {
-                guard !Task.isCancelled else { break }
-                await ImageCache.shared.prefetch(urlString: page.imageUrl, referer: page.referer)
-            }
-        }
+        prefetcher.update(ReaderPreloadPolicy.window(items: items, current: current.items, ahead: ahead))
     }
 
     // MARK: - Progresso
