@@ -19,6 +19,8 @@ final class WorkDetailViewModel {
     private(set) var hasLoaded = false
     /// Alguma fonte marcou a obra como conteúdo adulto.
     private(set) var isAdult = false
+    /// Plano por idioma (chave = raiz do idioma): estimativa do grafo, fonte principal e reservas.
+    private(set) var languageStatus: [String: LanguageSourceStatus] = [:]
     var selectedLanguage: String?
 
     /// Scans e fontes escondidas (`ScanlatorFilter`) e fonte preferida nos capítulos repetidos.
@@ -32,11 +34,25 @@ final class WorkDetailViewModel {
     private var savedLanguage: String?
     private var localChapters: [SourceChapterItem] = []
     private var remoteChapters: [SourceChapterItem] = []
+    /// Cada carga ganha um número; respostas de uma carga substituída são ignoradas.
+    private var loadGeneration = 0
+    /// Carga atual: idiomas ainda não consultados são pedidos a ela ao tocar na aba.
+    private var loader: WorkLoader?
+    /// Cargas do mesmo `WorkLoader` rodam uma depois da outra (ele não aceita duas ao mesmo tempo).
+    private var loadChain: Task<Void, Never>?
 
     var didUserPickLanguage: Bool { userPickedLanguage }
     var hasRemoteChapters: Bool { !remoteChapters.isEmpty }
     var canPersistSelectedLanguage: Bool {
-        userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
+        // Aba ainda não carregada guarda só a raiz ("pt"); o código salvo precisa ser o dos capítulos ("pt-BR").
+        if let selectedLanguage, isPendingLanguage(selectedLanguage) { return false }
+        return userPickedLanguage || (!isLoading && hasLoaded && hasRemoteChapters)
+    }
+
+    /// Idioma que pode ser gravado na obra: nunca a raiz de uma aba que ainda não carregou.
+    var persistableSelectedLanguage: String? {
+        guard let selectedLanguage, !isPendingLanguage(selectedLanguage) else { return nil }
+        return selectedLanguage
     }
 
     init(work: UnifiedWork) {
@@ -62,15 +78,58 @@ final class WorkDetailViewModel {
         Array(Set(rawChapters.flatMap(ScanlatorFilter.scanlators(of:)))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Fontes com capítulos carregados primeiro, depois as outras fontes conhecidas da obra
+    /// (reservas ainda não consultadas), para escolher a preferida ou esconder uma fonte.
     var chapterSourceIds: [String] {
         var seen: [String] = []
         for chapter in rawChapters where !seen.contains(chapter.sourceId) { seen.append(chapter.sourceId) }
+        for ref in work.refs where !seen.contains(ref.sourceId) { seen.append(ref.sourceId) }
         return seen
+    }
+
+    /// Fontes distintas conhecidas da obra (o grafo do inventário acrescenta as que faltam).
+    var knownSourceCount: Int { Set(work.refs.map(\.sourceId)).count }
+
+    /// Fonte principal do idioma e quantas reservas ainda há, para o cabeçalho dos capítulos.
+    func sourceSummary(for language: String) -> (name: String, reserves: Int)? {
+        guard let status = languageStatus[LanguageCode.base(language)],
+              let current = status.currentRefId,
+              let ref = work.refs.first(where: { $0.id == current }) else { return nil }
+        return (ref.sourceName, status.reserveRefIds.count)
     }
 
     func pickLanguage(_ language: String) {
         userPickedLanguage = true
         selectedLanguage = language
+        requestLanguageIfNeeded(language)
+    }
+
+    /// Idioma que o plano conhece mas ainda não foi à rede (só a estimativa do grafo).
+    func isPendingLanguage(_ language: String) -> Bool {
+        chaptersByLanguage[language] == nil && languageStatus[Self.base(language)].map { !$0.resolved && !$0.exhausted } == true
+    }
+
+    /// Capítulos estimados pelo grafo para um idioma ainda não carregado.
+    func estimatedCount(for language: String) -> Int? {
+        languageStatus[Self.base(language)]?.estimatedChapters.map { Int($0) }
+    }
+
+    private static func base(_ language: String) -> String {
+        language == "all" ? "all" : LanguageCode.base(language)
+    }
+
+    /// Consulta a principal do idioma (e as reservas, se precisar) quando ela ainda não foi pedida.
+    private func requestLanguageIfNeeded(_ language: String) {
+        guard let loader, let status = languageStatus[Self.base(language)], !status.active else { return }
+        languageStatus[Self.base(language)]?.active = true
+        pendingSources += 1
+        let previous = loadChain
+        let generation = loadGeneration
+        loadChain = Task { [weak self] in
+            await previous?.value
+            guard let self, self.loadGeneration == generation else { return }
+            await loader.loadLanguage(language)
+        }
     }
 
     func seedLocalSnapshot(
@@ -110,11 +169,25 @@ final class WorkDetailViewModel {
         }
         regroup()
 
-        let loader = WorkLoader(work: work, filter: filter)
+        loadGeneration += 1
+        let generation = loadGeneration
+        let loader = WorkLoader(
+            work: work,
+            filter: filter,
+            priorityLanguages: [userPickedLanguage ? selectedLanguage : savedLanguage].compactMap { $0 },
+            preferredSourceId: preferredSourceId,
+            excludedRefIds: DetachedSourceRefs.ids(forWork: work.id),
+            excludedSourceIds: excludedSourceIds,
+            lazyLanguages: true
+        )
+        self.loader = loader
         loader.onUpdate = { [weak self] state, pendingSources in
-            self?.apply(state: state, pendingSources: pendingSources)
+            guard let self, self.loadGeneration == generation else { return }
+            self.apply(state: state, pendingSources: pendingSources)
         }
-        await loader.load()
+        let task = Task { await loader.load() }
+        loadChain = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         let result: DiagnosticEvent.Result
         if Task.isCancelled { result = .abandoned }
         else if !chapters.isEmpty { result = .success }
@@ -128,21 +201,31 @@ final class WorkDetailViewModel {
         failures = []
         remoteChapters = []
         loadedSourceCount = 0
+        languageStatus = [:]
+        loader = nil
         regroup()
         await load(filter: filter, savedLanguage: userPickedLanguage ? selectedLanguage : savedLanguage)
     }
 
     /// Anexa uma fonte achada à mão e recarrega.
     func attach(_ ref: WorkSourceRef) async {
+        DetachedSourceRefs.remove(ref.id, forWork: work.id)
         work.merge(ref: ref, altTitles: [])
         await reload()
     }
 
-    /// Separa uma fonte unificada por engano.
+    /// Separa uma fonte unificada por engano. Fica lembrada para o grafo não juntá-la de novo.
     func detach(refId: String) async {
         guard work.refs.count > 1 else { return }
+        DetachedSourceRefs.add(refId, forWork: work.id)
         work.refs.removeAll { $0.id == refId }
         await reload()
+    }
+
+    /// Fontes escondidas no filtro de scans: não servem como principal de idioma.
+    private var excludedSourceIds: Set<String> {
+        let prefix = ScanlatorFilter.sourceKey("")
+        return Set(excluded.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
     }
 
     /// Usa a capa desta fonte.
@@ -155,11 +238,18 @@ final class WorkDetailViewModel {
     func apply(state: WorkLoadState, pendingSources: Int) {
         self.pendingSources = pendingSources
         self.loadedSourceCount = state.loadedSourceCount
+        // A capa escolhida na tela (`useCover`) não volta para a do loader a cada idioma carregado.
+        let cover = work.coverUrl, coverSource = work.coverSourceId
         work = state.work
+        if let cover {
+            work.coverUrl = cover
+            work.coverSourceId = coverSource
+        }
         failures = state.failures
         blockedRefs = state.blockedRefs
         remoteChapters = state.chapters
         isAdult = isAdult || state.isAdult
+        languageStatus = state.languageStatus
         regroup()
 
         if let merged = state.mergedDetail(filter: filter) {
@@ -198,8 +288,26 @@ final class WorkDetailViewModel {
         let visible = rawChapters.filter { !ScanlatorFilter.isExcluded($0, excluded: excluded) }
         chaptersByLanguage = SourceAggregator.shared.chaptersByLanguage(visible, preferredSourceId: preferredSourceId)
         languages = SourceAggregator.shared.sortedLanguages(chaptersByLanguage, filter: filter)
-        let preferred = userPickedLanguage ? selectedLanguage : savedLanguage
-        if let preferred, chaptersByLanguage[preferred] != nil {
+        // Idiomas do plano ainda não consultados: aparecem com a estimativa e carregam ao tocar.
+        let loadedBases = Set(languages.map(Self.base))
+        let pending = languageStatus.values
+            .filter { !$0.resolved && !$0.exhausted && $0.language != "all" && !loadedBases.contains($0.language) }
+            .sorted { ($0.estimatedChapters ?? -1, $1.language) > ($1.estimatedChapters ?? -1, $0.language) }
+            .map(\.language)
+        languages += pending
+        var preferred = userPickedLanguage ? selectedLanguage : savedLanguage
+        // Aba pendente usa a raiz ("pt"); depois de carregar, o código completo ("pt-BR").
+        if let current = preferred, chaptersByLanguage[current] == nil,
+           let loaded = chaptersByLanguage.keys
+               .filter({ Self.base($0) == Self.base(current) })
+               .max(by: { (chaptersByLanguage[$0]?.count ?? 0, $1) < (chaptersByLanguage[$1]?.count ?? 0, $0) }) {
+            preferred = loaded
+            if userPickedLanguage { selectedLanguage = loaded }
+        }
+        if let current = preferred, chaptersByLanguage[current] == nil, pending.contains(Self.base(current)) {
+            preferred = Self.base(current)
+        }
+        if let preferred, chaptersByLanguage[preferred] != nil || pending.contains(preferred) {
             selectedLanguage = preferred
         } else if let preferred, pendingSources > 0 {
             selectedLanguage = preferred
@@ -280,7 +388,7 @@ final class WorkDetailViewModel {
                 isFavorite: true
             )
             newManga.sourcesJSON = work.refsJSON
-            newManga.preferredLanguage = selectedLanguage
+            newManga.preferredLanguage = persistableSelectedLanguage
             newManga.excludedScanlators = Array(excluded)
             newManga.preferredSourceId = preferredSourceId
             newManga.chapterFlags = flags.rawValue
@@ -338,15 +446,22 @@ final class WorkDetailViewModel {
     }
 
     func setExcluded(_ value: Set<String>, manga: Manga?, context: ModelContext) {
+        let previousSources = excludedSourceIds
         excluded = value
         manga?.excludedScanlators = value.sorted()
         try? context.save()
+        // Esconder ou mostrar uma fonte muda quem é a principal de cada idioma.
+        if hasLoaded, excludedSourceIds != previousSources { Task { await reload() } }
     }
 
     func setPreferredSource(_ value: String?, manga: Manga?, context: ModelContext) {
         preferredSourceId = value
         manga?.preferredSourceId = value
         try? context.save()
+        // A preferida vira a principal: se ela ainda não foi consultada, carrega de novo.
+        if hasLoaded, let value, !remoteChapters.contains(where: { $0.sourceId == value }) {
+            Task { await reload() }
+        }
     }
 
     func setCover(of ref: WorkSourceRef, manga: Manga?, context: ModelContext) {
@@ -357,5 +472,35 @@ final class WorkDetailViewModel {
             manga.customCoverPath = nil
             try? context.save()
         }
+    }
+}
+
+/// Referências que o usuário separou de cada obra. O grafo do inventário juntaria essas fontes de
+/// novo a cada abertura; guardar só os endereços (sem dados pessoais) basta para respeitar a escolha.
+enum DetachedSourceRefs {
+    private static let key = "detached_source_refs_v1"
+
+    static func ids(forWork workId: String, defaults: UserDefaults = .standard) -> Set<String> {
+        Set(all(defaults)[workId] ?? [])
+    }
+
+    static func add(_ refId: String, forWork workId: String, defaults: UserDefaults = .standard) {
+        var map = all(defaults)
+        var ids = Set(map[workId] ?? [])
+        ids.insert(refId)
+        map[workId] = ids.sorted()
+        defaults.set(map, forKey: key)
+    }
+
+    static func remove(_ refId: String, forWork workId: String, defaults: UserDefaults = .standard) {
+        var map = all(defaults)
+        guard var ids = map[workId], ids.contains(refId) else { return }
+        ids.removeAll { $0 == refId }
+        map[workId] = ids.isEmpty ? nil : ids
+        defaults.set(map, forKey: key)
+    }
+
+    private static func all(_ defaults: UserDefaults) -> [String: [String]] {
+        defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
     }
 }

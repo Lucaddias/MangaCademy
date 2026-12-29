@@ -2,7 +2,8 @@ import Foundation
 
 /// Como a atualização da biblioteca busca os capítulos de uma obra gastando o mínimo de rede.
 ///
-/// - Consulta primeiro a fonte preferida (ou a da última leitura) e só passa para a próxima se ela
+/// - Consulta primeiro a fonte preferida (ou a da última leitura), depois a que o grafo do
+///   inventário diz ter mais capítulos no idioma da obra, e só passa para a próxima se ela
 ///   falhar, estiver indisponível ou vier vazia. Capítulos novos que só saíram em outra fonte chegam
 ///   pelos sinais de "Recentes" e pela reconciliação periódica das fontes alternativas.
 /// - Quando a fonte tem endpoint próprio, consulta a lista no idioma da obra e usa uma página
@@ -66,7 +67,8 @@ enum LibraryChapterRefresh {
         _ request: Request,
         filter: LanguageFilter,
         round: Round = Round(),
-        sources: @escaping SourceLookup = { SourceRouter.shared.getSource(id: $0) }
+        sources: @escaping SourceLookup = { SourceRouter.shared.getSource(id: $0) },
+        graph: WorkLoader.GraphProvider = { await WorkGraph.shared() }
     ) async -> WorkLoadState {
         var state = WorkLoadState(work: request.work)
         var required = request.work.refs.filter { request.signals[$0.id] != nil }
@@ -92,7 +94,8 @@ enum LibraryChapterRefresh {
                 filter: filter,
                 preferredLanguage: request.preferredLanguage,
                 preferredSourceId: request.preferredSourceId,
-                maxRefs: maxAttempts
+                maxRefs: maxAttempts,
+                graph: await graph()
             )
             if request.reconcileAllSources || request.needsDetail {
                 let orderedIDs = Set(ordered.map(\.id))

@@ -473,7 +473,7 @@ public struct MangaDetailView: View {
                         OperationalDiagnostics.shared.activate("work_show_sources")
                         showSources = true
                     } label: {
-                        BadgeView(model.work.refs.count == 1 ? model.work.refs[0].sourceName : "\(model.work.refs.count) fontes", color: Theme.inkSecondary)
+                        BadgeView(model.knownSourceCount <= 1 ? (model.work.refs.first?.sourceName ?? "") : "\(model.knownSourceCount) fontes", color: Theme.inkSecondary)
                     }
                     .diagnosticControl("work_show_sources")
                     .buttonStyle(.plain)
@@ -681,15 +681,19 @@ public struct MangaDetailView: View {
 
     private func languageChip(_ language: String) -> some View {
         let selected = model.selectedLanguage == language
-        let count = model.chaptersByLanguage[language]?.count ?? 0
+        let pending = model.isPendingLanguage(language)
+        // Idioma ainda não consultado: mostra a estimativa do grafo e carrega ao tocar.
+        let count = pending ? (model.estimatedCount(for: language) ?? 0) : (model.chaptersByLanguage[language]?.count ?? 0)
         return Button {
             OperationalDiagnostics.shared.activate("work_pick_language")
             withAnimation(.snappy) { model.pickLanguage(language) }
         } label: {
-            Chip(title: LanguageCode.displayName(language), count: count, isSelected: selected)
+            Chip(title: LanguageCode.displayName(language), count: pending ? model.estimatedCount(for: language) : count, isSelected: selected, muted: pending && !selected)
         }.diagnosticControl("work_pick_language")
         .buttonStyle(.plain)
-        .accessibilityLabel("\(LanguageCode.displayName(language)), \(count) capítulos")
+        .accessibilityLabel(pending
+            ? "\(LanguageCode.displayName(language)), cerca de \(count) capítulos, toque para carregar"
+            : "\(LanguageCode.displayName(language)), \(count) capítulos")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -710,6 +714,15 @@ public struct MangaDetailView: View {
                     if model.languages.count == 1, let language = model.selectedLanguage {
                         Text(LanguageCode.displayName(language))
                             .textRole(.caption)
+                    }
+                    if model.knownSourceCount > 1, let language = model.selectedLanguage,
+                       let source = model.sourceSummary(for: language) {
+                        // Uma fonte por idioma: a com mais capítulos; as outras ficam de reserva.
+                        Text(source.reserves > 0
+                             ? "\(source.name) · \(source.reserves) \(source.reserves == 1 ? "reserva" : "reservas")"
+                             : source.name)
+                            .textRole(.caption)
+                            .lineLimit(1)
                     }
                 }
                 if model.isLoading {
