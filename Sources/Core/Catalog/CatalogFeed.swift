@@ -9,11 +9,12 @@ import Observation
 /// quando a listagem não traz) e a impressão digital da capa. Assim a mesma obra com título
 /// traduzido entra unificada desde o início, e obras com tag adulta são escondidas.
 ///
-/// Recentes junta as fontes por data do capítulo. Populares intercala o ranking das fontes nativas.
+/// Em "Recentes" a ordem é a do capítulo mais novo entre todas as fontes: a primeira página de
+/// cada fonte é pedida logo de início e as listas são juntadas por data (`LatestMerge`).
 @MainActor
 @Observable
 public final class CatalogFeed {
-    public enum Mode: Equatable {
+    public enum Mode: Hashable {
         case popular
         case latest
         case search(String)
@@ -74,6 +75,19 @@ public final class CatalogFeed {
         let source: MangaSource
         let key: String
         let searchRank: Int
+        /// Impressão digital já conhecida (cache de metadados).
+        var coverHash: UInt64? = nil
+        /// Já verificada (cache de metadados): só falta a capa para decidir uma fusão.
+        var fromCache = false
+    }
+
+    /// Capa a baixar para a impressão digital: do próprio item (`refId == nil`) ou de uma obra
+    /// candidata a fusão que ainda não tinha a sua.
+    private struct CoverJob: Sendable {
+        let refId: String?
+        let sourceId: String
+        let url: String
+        let referer: String?
     }
 
     private var merger = WorkMerger()
@@ -83,7 +97,13 @@ public final class CatalogFeed {
     private var pageTasks: [UUID: Task<Void, Never>] = [:]
     private var enrichmentTasks: [UUID: Task<Void, Never>] = [:]
     private var publishTask: Task<Void, Never>?
+    /// Modo do cache HTTP de quem reiniciou o feed (puxar para atualizar = `.revalidate`).
+    /// As páginas são buscadas em tarefas próprias, que não herdam o valor sozinhas.
+    private var cacheMode: HTTPCacheMode = .normal
     private let injectedSources: [MangaSource]?
+    private let pageCache: CatalogPageCache?
+    /// Referências cuja capa já foi tentada nesta carga (não tenta de novo se falhar).
+    private var hashTried = Set<String>()
     private var targetCount = 0
     private var popularPositions: [String: Int] = [:]
     private var popularSourceOrder: [String: Int] = [:]
@@ -126,22 +146,34 @@ public final class CatalogFeed {
     private let maxEnrichmentBacklog = 96
     private let metadataTimeout: Double = 12
 
-    public init() { injectedSources = nil }
+    public init() {
+        injectedSources = nil
+        pageCache = .shared
+    }
 
     /// Permite exercitar o agendamento com fontes controladas em testes.
-    init(testSources: [MangaSource]) { injectedSources = testSources }
+    init(testSources: [MangaSource], pageCache: CatalogPageCache? = nil) {
+        injectedSources = testSources
+        self.pageCache = pageCache
+    }
 
     /// Reinicia o feed (troca de filtro, modo, busca ou fonte).
+    /// `refresh`: pede tudo de novo às fontes, sem as páginas guardadas há pouco.
     public func reset(filter: LanguageFilter, mode: Mode, sourceId: String? = nil) {
-        reset(filter: filter, mode: mode, sourceId: sourceId, keepingResults: false)
+        reset(filter: filter, mode: mode, sourceId: sourceId, refresh: false, keepingResults: false)
     }
 
+    public func reset(filter: LanguageFilter, mode: Mode, sourceId: String? = nil, refresh: Bool) {
+        reset(filter: filter, mode: mode, sourceId: sourceId, refresh: refresh, keepingResults: false)
+    }
+
+    /// Puxar para atualizar: mantém a grade visível enquanto revalida as fontes.
     public func refresh() {
         guard !isRefreshing else { return }
-        reset(filter: filter, mode: mode, sourceId: sourceId, keepingResults: !works.isEmpty)
+        reset(filter: filter, mode: mode, sourceId: sourceId, refresh: true, keepingResults: !works.isEmpty)
     }
 
-    private func reset(filter: LanguageFilter, mode: Mode, sourceId: String?, keepingResults: Bool) {
+    private func reset(filter: LanguageFilter, mode: Mode, sourceId: String?, refresh: Bool, keepingResults: Bool) {
         pageTasks.values.forEach { $0.cancel() }
         pageTasks.removeAll()
         enrichmentTasks.values.forEach { $0.cancel() }
@@ -149,6 +181,7 @@ public final class CatalogFeed {
         publishTask?.cancel()
         publishTask = nil
         generation += 1
+        cacheMode = refresh ? .revalidate : HTTPClient.cacheMode
         self.filter = filter
         self.sourceId = sourceId
         self.mode = mode
@@ -171,6 +204,7 @@ public final class CatalogFeed {
         verifyingKeys = []
         enrichInFlight = 0
         enrichBySource = [:]
+        hashTried = []
         publishScheduled = false
         targetCount = initialTarget
         latestMerge = LatestMerge()
@@ -190,7 +224,11 @@ public final class CatalogFeed {
             // Ranking intercalado das fontes nativas (NexusToons em pt-BR, MangaDex, Asura em inglês).
             let preferred = ["nexustoons", "mangadex", "asurascans"]
             let rankingSources = preferred.compactMap { id in sources.first { $0.id == id } }
-            sources = rankingSources.isEmpty ? sources.min { $0.id < $1.id }.map { [$0] } ?? [] : rankingSources
+            if !rankingSources.isEmpty {
+                sources = rankingSources
+            } else if injectedSources == nil {
+                sources = sources.min { $0.id < $1.id }.map { [$0] } ?? []
+            }
         }
         popularSourceOrder = Dictionary(sources.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         popularSourceCounts = [:]
@@ -198,6 +236,7 @@ public final class CatalogFeed {
             ? ListFormatter.localizedString(byJoining: sources.map(\.name))
             : nil
         sourcesById = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if refresh { pageCache?.invalidate(sourceIds: Set(sources.map(\.id)), mode: mode, filter: filter) }
         queue = sources.map(Cursor.init)
         queueHead = 0
         totalSources = queue.count
@@ -230,7 +269,7 @@ public final class CatalogFeed {
     }
 
     public func retry() {
-        reset(filter: filter, mode: mode, sourceId: sourceId)
+        reset(filter: filter, mode: mode, sourceId: sourceId, refresh: true)
     }
 
     // MARK: - Motor
@@ -246,17 +285,31 @@ public final class CatalogFeed {
 
     private var needsMore: Bool { visibleCount + unverifiedCount < targetCount }
 
+    /// Em Populares só se verifica o que falta para a meta: o resto da página espera a rolagem
+    /// (cada verificação pode abrir a página da obra e baixar a capa). Busca mostra todos os
+    /// resultados da primeira página e Recentes já entra aos poucos pelo merge por data.
+    private var enrichmentBudget: Int {
+        guard mode == .popular else { return .max }
+        return targetCount - visibleCount - enrichInFlight
+    }
+
+    /// Itens realmente em verificação (os que esperam a rolagem não contam como carregando).
+    private var activeVerifyingCount: Int {
+        enrichmentBudget > 0 ? unverifiedCount : enrichInFlight
+    }
+
     private func pump() {
         if mode == .latest {
             pumpLatest()
             return
         }
+        pumpEnrichment()
         // Itens ainda em verificação contam para a meta: evita baixar páginas demais de uma vez
         while inFlight < maxConcurrent, unverifiedCount < maxEnrichmentBacklog,
               (needsMore || hasUnqueriedSearchSource), let cursor = dequeue() {
             launch(cursor)
         }
-        verifyingCount = unverifiedCount
+        verifyingCount = activeVerifyingCount
         if inFlight == 0 && pendingCount == 0 && unverifiedCount == 0 {
             isExhausted = true
         }
@@ -289,7 +342,7 @@ public final class CatalogFeed {
         while inFlight < maxConcurrentLatest, let id = nextLatestSource(), let cursor = idleLatest.removeValue(forKey: id) {
             launch(cursor)
         }
-        verifyingCount = unverifiedCount
+        verifyingCount = activeVerifyingCount
         if inFlight == 0 && pendingCount == 0 && idleLatest.isEmpty && latestMerge.buffer.isEmpty && unverifiedCount == 0 {
             isExhausted = true
         }
@@ -333,16 +386,30 @@ public final class CatalogFeed {
         let mode = self.mode
         let source = cursor.source
         let taskId = UUID()
+        let cacheKey = pageCache == nil ? nil : CatalogPageCache.key(sourceId: source.id, mode: mode, filter: filter, page: page)
+        if let cacheKey, let cached = pageCache?.page(for: cacheKey) {
+            // Página pedida há pouco: entra sem ir à rede (na próxima volta, como uma resposta).
+            pageTasks[taskId] = Task {
+                self.pageTasks[taskId] = nil
+                self.finish(cursor, page: page, result: .success(cached), generation: gen)
+            }
+            return
+        }
+        let cacheMode = self.cacheMode
         pageTasks[taskId] = Task {
             let result: Result<SourceMangaPage, Error>
             do {
-                let pageResult: SourceMangaPage
-                switch mode {
-                case .popular: pageResult = try await source.fetchPopular(page: page)
-                case .latest: pageResult = try await source.fetchLatest(page: page)
-                case .search(let query): pageResult = try await source.search(query: query, page: page)
+                let pageResult: SourceMangaPage = try await HTTPClient.$cacheMode.withValue(cacheMode) {
+                    switch mode {
+                    case .popular: return try await source.fetchPopular(page: page)
+                    case .latest: return try await source.fetchLatest(page: page)
+                    case .search(let query): return try await source.search(query: query, page: page)
+                    }
                 }
                 result = .success(pageResult)
+                if let cacheKey, !Task.isCancelled, gen == self.generation {
+                    self.pageCache?.store(pageResult, for: cacheKey)
+                }
             } catch {
                 result = .failure(error)
             }
@@ -421,8 +488,7 @@ public final class CatalogFeed {
 
     // MARK: - Verificação antes de mostrar
 
-    private func ingest(_ original: SourceMangaItem, source: MangaSource) {
-        var item = original
+    private func ingest(_ item: SourceMangaItem, source: MangaSource) {
         guard !merger.contains(refId: item.id) else { return }
         // Já verificada antes (cache de 14 dias)
         if let cached = MetadataCache.shared.entry(for: item.id) {
@@ -433,12 +499,18 @@ public final class CatalogFeed {
             enriched.hasFullMetadata = true
             if enriched.coverUrl == nil { enriched.coverUrl = cached.coverUrl }
             let hash = cached.coverUrl == enriched.coverUrl ? cached.hash : nil
-            if mode == .popular || hash != nil || enriched.coverUrl.map(CoverFingerprint.looksLikePlaceholder) != false {
+            // Só espera quando a capa pode decidir uma fusão e falta alguma impressão digital.
+            if coverJobs(for: enriched, hash: hash).isEmpty {
                 merger.add(enriched, sourceName: source.name, coverHash: hash, adultSource: false)
                 return
             }
-            item = enriched
+            enqueue(enriched, source: source, coverHash: hash, fromCache: true)
+            return
         }
+        enqueue(item, source: source, coverHash: nil, fromCache: false)
+    }
+
+    private func enqueue(_ item: SourceMangaItem, source: MangaSource, coverHash: UInt64?, fromCache: Bool) {
         let key = TitleKey.normalize(item.title)
         let rank: Int
         if case .search(let query) = mode {
@@ -446,7 +518,7 @@ public final class CatalogFeed {
         } else {
             rank = 0
         }
-        let entry = Pending(item: item, source: source, key: key, searchRank: rank)
+        let entry = Pending(item: item, source: source, key: key, searchRank: rank, coverHash: coverHash, fromCache: fromCache)
         if !key.isEmpty && verifyingKeys.contains(key) {
             waitingByKey[key, default: []].append(entry)
             waitingCount += 1
@@ -457,7 +529,7 @@ public final class CatalogFeed {
     }
 
     private func pumpEnrichment() {
-        while enrichInFlight < maxEnrich {
+        while enrichInFlight < maxEnrich, enrichmentBudget > 0 {
             let eligible = pending.indices.filter { index in
                 let entry = pending[index]
                 return entry.item.hasFullMetadata || enrichBySource[entry.source.id, default: 0] < maxEnrichPerSource
@@ -478,7 +550,7 @@ public final class CatalogFeed {
             pending.remove(at: index)
             launchEnrichment(entry, needsMetadata: needsMetadata)
         }
-        verifyingCount = unverifiedCount
+        verifyingCount = activeVerifyingCount
     }
 
     private func launchEnrichment(_ entry: Pending, needsMetadata: Bool) {
@@ -486,15 +558,67 @@ public final class CatalogFeed {
         if needsMetadata { enrichBySource[entry.source.id, default: 0] += 1 }
         let gen = generation
         let timeout = metadataTimeout
-        let compareCovers = mode != .popular
         let taskId = UUID()
         enrichmentTasks[taskId] = Task {
-            let result = await Self.enrich(
-                entry.item, source: entry.source, fetchMetadata: needsMetadata, compareCovers: compareCovers, timeout: timeout
-            )
+            var result = await Self.enrich(entry.item, source: entry.source, fetchMetadata: needsMetadata, timeout: timeout)
+            if result.coverHash == nil, result.item.coverUrl == entry.item.coverUrl { result.coverHash = entry.coverHash }
+            // Capas só quando podem decidir a fusão. Repete porque outra obra pode ter entrado
+            // enquanto baixava; a última conferência e a inserção acontecem sem pausa entre elas.
+            while !Task.isCancelled, gen == self.generation {
+                let jobs = self.coverJobs(for: result.item, hash: result.coverHash)
+                if jobs.isEmpty { break }
+                self.hashTried.formUnion(jobs.map { $0.refId ?? result.item.id })
+                let hashes = await Self.hashCovers(jobs)
+                guard !Task.isCancelled, gen == self.generation else { break }
+                for (job, hash) in zip(jobs, hashes) {
+                    guard let hash else { continue }
+                    if let refId = job.refId {
+                        self.merger.registerCoverHash(hash, refId: refId, sourceId: job.sourceId)
+                        MetadataCache.shared.storeHash(refId: refId, coverUrl: job.url, coverHash: hash)
+                    } else {
+                        result.coverHash = hash
+                    }
+                }
+            }
             self.enrichmentTasks[taskId] = nil
             guard !Task.isCancelled else { return }
             self.finishEnrichment(entry, needsMetadata: needsMetadata, result: result, generation: gen)
+        }
+    }
+
+    /// Capas que faltam para o merger decidir uma fusão por imagem: a do item e uma por obra
+    /// candidata que ainda não tem nenhuma. Vazio quando não há candidata (caso comum).
+    private func coverJobs(for item: SourceMangaItem, hash: UInt64?) -> [CoverJob] {
+        let candidates = merger.coverCandidates(for: item)
+        guard !candidates.isEmpty else { return [] }
+        var jobs: [CoverJob] = []
+        func usable(_ url: String?) -> String? {
+            guard let url, !url.isEmpty, !CoverFingerprint.looksLikePlaceholder(url) else { return nil }
+            return url
+        }
+        if hash == nil, let url = usable(item.coverUrl), !hashTried.contains(item.id) {
+            jobs.append(CoverJob(refId: nil, sourceId: item.sourceId, url: url,
+                                 referer: sourcesById[item.sourceId]?.imageReferer))
+        }
+        for index in candidates {
+            let refs = merger.works[index].refs
+            guard !refs.contains(where: { merger.hasCoverHash(refId: $0.id) }) else { continue }
+            guard let ref = refs.first(where: { usable($0.coverUrl) != nil && !hashTried.contains($0.id) }),
+                  let url = ref.coverUrl else { continue }
+            jobs.append(CoverJob(refId: ref.id, sourceId: ref.sourceId, url: url,
+                                 referer: sourcesById[ref.sourceId]?.imageReferer))
+        }
+        return jobs
+    }
+
+    nonisolated private static func hashCovers(_ jobs: [CoverJob]) async -> [UInt64?] {
+        await withTaskGroup(of: (Int, UInt64?).self) { group in
+            for (index, job) in jobs.enumerated() {
+                group.addTask { (index, await CoverFingerprint.hash(urlString: job.url, referer: job.referer)) }
+            }
+            var result = [UInt64?](repeating: nil, count: jobs.count)
+            for await (index, hash) in group { result[index] = hash }
+            return result
         }
     }
 
@@ -504,13 +628,10 @@ public final class CatalogFeed {
         var complete: Bool
     }
 
-    /// Busca o que falta da obra (fora da thread principal).
-    nonisolated private static func enrich(
-        _ item: SourceMangaItem, source: MangaSource, fetchMetadata: Bool, compareCovers: Bool, timeout: Double
-    ) async -> Enrichment {
+    /// Busca os metadados que faltam da obra (fora da thread principal). A capa fica para
+    /// `coverJobs`, que só a baixa quando há candidata a fusão.
+    nonisolated private static func enrich(_ item: SourceMangaItem, source: MangaSource, fetchMetadata: Bool, timeout: Double) async -> Enrichment {
         guard !Task.isCancelled else { return Enrichment(item: item, coverHash: nil, complete: false) }
-        let referer = source.imageReferer
-        async let listingHash = compareCovers ? CoverFingerprint.hash(urlString: item.coverUrl, referer: referer) : nil
         var detail: SourceMangaDetail?
         if fetchMetadata {
             detail = await withTimeout(timeout) { try await source.fetchMetadata(remoteUrl: item.remoteUrl) }
@@ -521,12 +642,10 @@ public final class CatalogFeed {
             enriched.genres = unique(item.genres + detail.genres)
             enriched.hasFullMetadata = true
         }
-        var hash = await listingHash
-        if !Task.isCancelled, item.coverUrl == nil, let cover = detail?.coverUrl {
+        if item.coverUrl == nil, let cover = detail?.coverUrl {
             enriched.coverUrl = cover
-            if compareCovers { hash = await CoverFingerprint.hash(urlString: cover, referer: referer) }
         }
-        return Enrichment(item: enriched, coverHash: hash, complete: !fetchMetadata || detail != nil)
+        return Enrichment(item: enriched, coverHash: nil, complete: !fetchMetadata || detail != nil)
     }
 
     private func finishEnrichment(_ entry: Pending, needsMetadata: Bool, result: Enrichment, generation gen: Int) {
@@ -535,7 +654,12 @@ public final class CatalogFeed {
         if needsMetadata { enrichBySource[entry.source.id, default: 0] -= 1 }
 
         let item = result.item
-        if result.complete {
+        if entry.fromCache {
+            // Títulos e tags vieram do cache: grava só a capa nova, sem renovar a validade.
+            if let hash = result.coverHash, hash != entry.coverHash, let cover = item.coverUrl {
+                MetadataCache.shared.storeHash(refId: item.id, coverUrl: cover, coverHash: hash)
+            }
+        } else if result.complete {
             MetadataCache.shared.store(
                 refId: item.id,
                 altTitles: item.altTitles,
@@ -579,7 +703,7 @@ public final class CatalogFeed {
     private func publish() {
         var list = merger.works.filter { !$0.isAdult }
         blockedCount = merger.adultCount
-        verifyingCount = unverifiedCount
+        verifyingCount = activeVerifyingCount
         let allVisible = list
         if !tagFilter.isEmpty {
             list = list.filter { GenreTags.matches($0.genres, all: tagFilter) }

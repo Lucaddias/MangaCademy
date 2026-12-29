@@ -391,7 +391,7 @@ public struct BrowseView: View {
         } actions: {
             Button("Tentar de novo") {
                 OperationalDiagnostics.shared.activate("browse_retry")
-                reload()
+                reload(refresh: true)
             }
             .diagnosticControl("browse_retry")
                 .buttonStyle(.borderedProminent)
@@ -399,8 +399,9 @@ public struct BrowseView: View {
         }
     }
 
-    private func reload() {
+    /// `refresh`: puxar para atualizar e "Tentar de novo" ignoram as páginas guardadas há pouco.
+    private func reload(refresh: Bool = false) {
         diagnosticSearch.start(screen: "browse", search: model.activeQuery != nil)
-        model.reload(sourceId: selectedSource?.id, context: modelContext)
+        model.reload(sourceId: selectedSource?.id, context: modelContext, refresh: refresh)
     }
 }

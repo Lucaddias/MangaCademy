@@ -273,6 +273,7 @@ public struct WorkMerger {
     private var sourceIds: [Set<String>] = []
     private var indexByConcept: [String: [Int]] = [:]
     private var covers: [(hash: UInt64, work: Int, sourceId: String)] = []
+    private var hashedRefs = Set<String>()
     private var genericCovers: [UInt64] = []
     /// Por que cada entrada foi fundida sem título idêntico (diagnóstico).
     public private(set) var fuzzyReasons: [String: String] = [:]
@@ -368,6 +369,46 @@ public struct WorkMerger {
         return true
     }
 
+    // MARK: - Capas sob demanda
+
+    /// Referências que já têm impressão digital da capa registrada.
+    public func hasCoverHash(refId: String) -> Bool {
+        hashedRefs.contains(refId)
+    }
+
+    /// Obras em que a capa pode decidir a fusão do item (critérios 2 e 3 e a reunião de grupos).
+    /// Sem nenhuma, baixar a capa só para a impressão digital não muda o resultado.
+    public func coverCandidates(for item: SourceMangaItem) -> [Int] {
+        var result = Set<Int>()
+        // Reunião de grupos: o item precisa apontar, por títulos, para dois grupos ou mais.
+        let keyGroups = Set(TitleKey.keys(for: [item.title] + item.altTitles).compactMap { indexByKey[$0] })
+        if keyGroups.count > 1 { result.formUnion(keyGroups) }
+        let sets = Self.concepts(for: item)
+        // Conceitos em comum (dois ou mais) com obra de outra fonte.
+        var hits: [Int: Int] = [:]
+        for token in Set(sets.filter { $0.count >= 2 }.joined()) {
+            for index in indexByConcept[token] ?? [] { hits[index, default: 0] += 1 }
+        }
+        for (index, count) in hits where count >= 2 && !sourceIds[index].contains(item.sourceId) {
+            result.insert(index)
+        }
+        // Capa quase igual com palavra distintiva em comum.
+        for token in Set(sets.joined()) where TitleConcepts.isDistinctive(token) {
+            for index in indexByConcept[token] ?? [] where !sourceIds[index].contains(item.sourceId) {
+                result.insert(index)
+            }
+        }
+        return result.sorted()
+    }
+
+    /// Registra a capa de uma referência já inserida, calculada depois (quando surgiu uma candidata).
+    public mutating func registerCoverHash(_ hash: UInt64, refId: String, sourceId: String) {
+        guard let index = indexByRef[refId], !hashedRefs.contains(refId) else { return }
+        guard !isGeneric(hash, sourceId: sourceId) else { return }
+        hashedRefs.insert(refId)
+        covers.append((hash, index, sourceId))
+    }
+
     // MARK: - Índices
 
     /// Um registro enriquecido pode conectar grupos anteriormente separados. Só os une com
@@ -458,6 +499,7 @@ public struct WorkMerger {
             indexByConcept[token, default: []].append(index)
         }
         if let coverHash {
+            hashedRefs.insert(item.id)
             covers.append((coverHash, index, item.sourceId))
         }
     }
