@@ -11,16 +11,18 @@ struct ReaderPreloadTests {
     /// Fechar o leitor (`endSession` → `cancelAll`) corta o download em andamento e as
     /// páginas da fila nem começam. Antes, as 4 páginas iam até o fim (8 MB).
     @Test @MainActor func closingReaderCancelsPendingBytes() async throws {
-        let stub = SlowImageStub.begin(fullSize: 2_000_000)
+        // Pedaços lentos (0,1 s × 32 KB ≈ 6,2 s por página): evita que uma pausa de agendamento
+        // no CI deixe a primeira página terminar antes de `cancelAll()` ser executado.
+        let stub = SlowImageStub.begin(fullSize: 2_000_000, chunkDelay: 0.1)
         defer { stub.end() }
         let pages = (1...4).map { SourcePageItem(pageNumber: $0, imageUrl: stub.url("/data/h/p\($0).jpg")) }
 
         let prefetcher = ReaderPrefetcher()
         prefetcher.update(pages)
-        try await stub.waitUntilStarted(1)
-        try await Task.sleep(for: .milliseconds(100))
+        try await stub.waitUntil { $0.bytesSent > 0 }
         prefetcher.cancelAll()
-        try await Task.sleep(for: .milliseconds(600))
+        try await stub.waitUntil { $0.stopped >= 1 }
+        try await Task.sleep(for: .milliseconds(250))
 
         let state = stub.state
         #expect(state.started.count == 1)

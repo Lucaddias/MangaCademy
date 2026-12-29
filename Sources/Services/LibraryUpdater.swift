@@ -1020,7 +1020,7 @@ enum BackgroundTasks {
         Task { await LibraryUpdater.shared.checkRecentOnOpen(context: context) }
         let backupHours = BackupSettings.shared.intervalHours
         if backupHours > 0, Date().timeIntervalSince(BackupSettings.shared.lastAutomatic ?? .distantPast) > Double(backupHours) * 3600 {
-            try? BackupManager.writeAutomaticBackup(context: context)
+            _ = try? BackupManager.writeAutomaticBackup(context: context)
             scheduleBackup()
         }
     }
