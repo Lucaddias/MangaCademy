@@ -171,22 +171,28 @@ private final class CachedResultSource: MangaSource, @unchecked Sendable {
 private final class CountingDetailSource: MangaSource, @unchecked Sendable {
     let item: SourceMangaItem
     let delay: UInt64
+    let gate: ReleaseGate?
     private let lock = NSLock()
     private var count = 0
-    var detailCalls: Int { lock.lock(); defer { lock.unlock() }; return count }
+    var detailCalls: Int { lock.withLock { count } }
     var id: String { item.sourceId }
     var name: String { item.sourceId }
     let language = "all"
     let baseUrl = ""
-    init(item: SourceMangaItem, delay: UInt64 = 0) { self.item = item; self.delay = delay }
+    init(item: SourceMangaItem, delay: UInt64 = 0, gate: ReleaseGate? = nil) {
+        self.item = item
+        self.delay = delay
+        self.gate = gate
+    }
     func fetchPopular(page: Int) async throws -> SourceMangaPage { .empty }
     func fetchLatest(page: Int) async throws -> SourceMangaPage { .empty }
     func search(query: String, page: Int) async throws -> SourceMangaPage {
+        if let gate { await gate.wait() }
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         return SourceMangaPage(items: page == 1 ? [item] : [], hasNextPage: false)
     }
     func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
-        lock.lock(); count += 1; lock.unlock()
+        lock.withLock { count += 1 }
         return (SourceMangaDetail(remoteUrl: remoteUrl, title: item.title, genres: ["Action"]), [])
     }
     func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
@@ -290,13 +296,19 @@ struct SearchMergeIntegrationTests {
         let prefix = UUID().uuidString
         let english = SourceMangaItem(sourceId: "\(prefix)-en", remoteUrl: "/og", title: "Overgeared", coverUrl: nil, languages: ["en"])
         let arabic = SourceMangaItem(sourceId: "\(prefix)-ar", remoteUrl: "/og-ar", title: "Overgeared AR", coverUrl: nil, languages: ["ar"])
+        let gate = ReleaseGate()
         let first = CountingDetailSource(item: english)
-        let second = CountingDetailSource(item: arabic, delay: 400_000_000)
+        let second = CountingDetailSource(item: arabic, gate: gate)
         let feed = CatalogFeed(testSources: [first, second])
         feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
         let graph = [english.id: "gw:7", arabic.id: "gw:7"]
         feed.graphKey = { graph[$0] }
         feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.works.count == 1 && first.detailCalls == 1 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        await gate.release()
         for _ in 0..<300 {
             if feed.isExhausted && !feed.isLoading && feed.works.first?.refs.count == 2 { break }
             try await Task.sleep(nanoseconds: 10_000_000)
