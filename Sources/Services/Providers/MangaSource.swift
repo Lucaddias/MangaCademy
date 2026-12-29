@@ -8,6 +8,8 @@ public protocol MangaSource: AnyObject {
     var baseUrl: String { get }
     /// Referer enviado ao baixar capas e páginas desta fonte.
     var imageReferer: String? { get }
+    /// A lista limitada pode omitir capítulos antigos.
+    var supportsRecentChapterList: Bool { get }
 
     func fetchPopular(page: Int) async throws -> SourceMangaPage
     func fetchLatest(page: Int) async throws -> SourceMangaPage
@@ -15,14 +17,24 @@ public protocol MangaSource: AnyObject {
     func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem])
     /// Só os dados da obra (títulos alternativos, tags, capa), sem a lista de capítulos.
     func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail
+    /// Lista direcionada para atualização da biblioteca, com o mesmo filtro de conteúdo adulto de `fetchDetails`.
+    /// `nil` = a fonte não tem endpoint próprio de capítulos; use `fetchDetails`.
+    /// `languages` vazio = todos os idiomas; `limit` pede só os mais recentes quando a API permite
+    /// (a lista pode vir parcial: quem chama decide se precisa da completa).
+    func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]?
     func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem]
 }
 
 public extension MangaSource {
+    var supportsRecentChapterList: Bool { false }
     var imageReferer: String? { baseUrl.isEmpty ? nil : "\(baseUrl)/" }
 
     func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
         try await fetchDetails(remoteUrl: remoteUrl).0
+    }
+
+    func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]? {
+        nil
     }
 }
 

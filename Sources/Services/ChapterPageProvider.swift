@@ -16,13 +16,16 @@ enum ChapterPageProvider {
         }
     }
 
-    static func pages(for chapter: SourceChapterItem, mangaId: String) async throws -> [SourcePageItem] {
+    /// Com `dataSaver`, usa a versão leve das páginas quando a fonte oferece (o que já está
+    /// baixado no aparelho continua sendo usado como está, sem rede).
+    static func pages(for chapter: SourceChapterItem, mangaId: String, dataSaver: Bool = false) async throws -> [SourcePageItem] {
         if let local = DownloadStore.shared.downloadedPages(for: chapter, mangaId: mangaId), !local.isEmpty {
             return local
         }
         guard let source = SourceRouter.shared.getSource(id: chapter.sourceId) else { throw Failure.sourceUnavailable }
-        let pages = try await source.fetchPages(chapterRemoteUrl: chapter.remoteUrl, mangaRemoteUrl: chapter.mangaRemoteUrl)
-        guard !pages.isEmpty else { throw Failure.empty(source.name) }
+        let fetched = try await source.fetchPages(chapterRemoteUrl: chapter.remoteUrl, mangaRemoteUrl: chapter.mangaRemoteUrl)
+        guard !fetched.isEmpty else { throw Failure.empty(source.name) }
+        let pages = dataSaver ? fetched.map(\.preferringDataSaver) : fetched
         cache(pages, of: chapter)
         return pages
     }
