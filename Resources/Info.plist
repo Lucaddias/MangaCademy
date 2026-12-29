@@ -41,13 +41,6 @@
 	<string>$(OPERATIONAL_DIAGNOSTICS_ENDPOINT)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Para desbloquear o app quando o bloqueio estiver ativado.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -84,8 +77,6 @@
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
-	<key>UIFileSharingEnabled</key>
-	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

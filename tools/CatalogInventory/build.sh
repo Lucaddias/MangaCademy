@@ -15,6 +15,7 @@ swiftc -O -swift-version 5 -o "$OUT/inventory" \
   Sources/Services/Providers/Engines/*.swift \
   Sources/Core/Networking/NetworkUsage.swift \
   Sources/Core/Networking/HTTPClient.swift \
+  Sources/Core/Networking/NetworkSecurity.swift \
   Sources/Core/Settings/SourceSettings.swift \
   Sources/Core/Settings/Preferences.swift \
   Sources/Core/Catalog/Languages.swift \

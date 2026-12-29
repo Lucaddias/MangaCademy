@@ -6,7 +6,7 @@ public struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @State private var launchAlert: LaunchAlert?
-    @State private var appLocked = AppSettings.shared.lockEnabled
+    @State private var appLock = AppLock.shared
     @State private var onboardingDismissed = AppSettings.shared.onboardingDone
     @State private var navigation = AppNavigation.shared
     @State private var appSettings = AppSettings.shared
@@ -32,12 +32,17 @@ public struct RootView: View {
     }
 
     private var canOfferDiagnostics: Bool {
-        scenePhase == .active && onboardingDismissed && !appLocked
+        scenePhase == .active && onboardingDismissed && !appLock.locked
             && launchAlert == nil && diagnostics.shouldRequestConsent
     }
 
     private var alertPresented: Binding<Bool> {
         Binding(get: { launchAlert != nil }, set: { if !$0 { launchAlert = nil } })
+    }
+
+    private struct SpotlightInputs: Equatable {
+        let count: Int
+        let hidden: Bool
     }
 
     private struct BadgeInputs: Equatable {
@@ -84,7 +89,6 @@ public struct RootView: View {
                 }
                 .tag(AppNavigation.Tab.settings)
         }
-        .modifier(AppLockModifier(locked: $appLocked))
         .preferredColorScheme(appSettings.colorScheme)
         .sheet(
             isPresented: Binding(get: { !appSettings.onboardingDone }, set: { if !$0 { appSettings.onboardingDone = true } }),
@@ -115,10 +119,12 @@ public struct RootView: View {
         .onReceive(UpdatesFeed.changes) { badgeRevision += 1 }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return }
-            navigation.tab = .library
-            navigation.pendingMangaId = id
+            AppLinks.go(to: .work(id: id))
         }
-        .task(id: favorites.count) { AppLinks.indexLibrary(favorites) }
+        .task(id: SpotlightInputs(count: favorites.count, hidden: appSettings.protection.hidesContent)) {
+            AppLinks.indexLibrary(favorites, hidden: appSettings.protection.hidesContent)
+        }
+        .task { await SourceWebSession.purgeLegacyStoreOnce() }
         .task { NexusIntegration.resumeSync() }
         .task {
             if scenePhase == .active { await LibraryUpdater.shared.checkRecentOnOpen(context: modelContext) }

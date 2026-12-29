@@ -1001,7 +1001,7 @@ public struct MangaDetailView: View {
         let page = progress.pageInProgress(chapter)
         let verb = progress.hasAnyRead || page != nil ? "Continuar" : "Começar"
         let number = chapter.chapterNumber
-        var detail = number >= 0 ? "Cap. \(number.rounded() == number ? String(Int(number)) : String(format: "%g", number))" : flags.displayName(chapter)
+        var detail = number >= 0 ? "Cap. \(Int(exactly: number).map(String.init) ?? String(format: "%g", number))" : flags.displayName(chapter)
         var spoken = "\(verb) \(flags.displayName(chapter))"
         if let page {
             detail += " · p. \(page)"

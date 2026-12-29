@@ -10,6 +10,7 @@ final class BackupViewModel {
     var pending: PendingRestore?
     var message: String?
     private(set) var automaticBackups: [URL] = []
+    private(set) var isReading = false
 
     struct ShareFile: Identifiable {
         let url: URL
@@ -28,9 +29,7 @@ final class BackupViewModel {
 
     func exportCSV(context: ModelContext) {
         export {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Biblioteca.csv")
-            try BackupManager.csv(context: context).write(to: url, atomically: true, encoding: .utf8)
-            return url
+            try BackupManager.writeExport(Data(BackupManager.csv(context: context).utf8), name: "Biblioteca.csv")
         }
     }
 
@@ -52,25 +51,44 @@ final class BackupViewModel {
         }
     }
 
+    func share(_ url: URL) {
+        shareItem = ShareFile(url: url)
+    }
+
     func refreshList() {
         automaticBackups = ((try? FileManager.default.contentsOfDirectory(at: BackupManager.backupsDirectory, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "mcbackup" }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
-    func load(_ url: URL) {
+    private enum Loaded: Sendable {
+        case app(AppBackup)
+        case mihon(MihonBackupImporter.Backup, modifiedAt: Date?)
+    }
+
+    /// Lê e confere o arquivo fora da thread principal: ele pode ser grande, ou feito para travar o app.
+    func load(_ url: URL) async {
+        guard !isReading else { return }
+        isReading = true
+        defer { isReading = false }
         let diagnostics = OperationalDiagnostics.shared
         let operation = diagnostics.begin("backup_import_read", screen: "backup")
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
-            if url.pathExtension.lowercased() == "tachibk" || url.pathExtension.lowercased() == "proto" {
-                var backup = MihonBackupImporter.convert(try MihonBackupImporter.parse(data))
-                backup.createdAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+            let loaded = try await Task.detached(priority: .userInitiated) { () throws -> Loaded in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let data = try BackupFile.read(url)
+                guard ["tachibk", "proto"].contains(url.pathExtension.lowercased()) else { return .app(try BackupManager.decode(data)) }
+                let modifiedAt = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                return .mihon(try MihonBackupImporter.parse(data), modifiedAt: modifiedAt)
+            }.value
+            switch loaded {
+            case .app(let backup):
+                pending = PendingRestore(backup: backup, source: "do MangaCademy")
+            case .mihon(let parsed, let modifiedAt):
+                var backup = MihonBackupImporter.convert(parsed)
+                backup.createdAt = modifiedAt ?? Date()
                 pending = PendingRestore(backup: backup, source: "do Mihon")
-            } else {
-                pending = PendingRestore(backup: try BackupManager.decode(data), source: "do MangaCademy")
             }
             diagnostics.end(operation, .success)
         } catch {

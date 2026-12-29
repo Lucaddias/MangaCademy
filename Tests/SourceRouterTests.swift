@@ -124,7 +124,7 @@ struct SourceRouterTests {
         #expect(router.getSource(id: id) != nil)
         #expect(!router.catalogSources(for: .all).contains { $0.id == id })
 
-        #expect(router.setBaseUrlOverride("https://example.invalid", for: id))
+        #expect(router.setBaseUrlOverride("https://example.invalid", for: id, confirmedHost: "example.invalid"))
         #expect(router.catalogSources(for: .all).first { $0.id == id }?.baseUrl == "https://example.invalid")
 
         #expect(router.setBaseUrlOverride(nil, for: id))
@@ -466,7 +466,7 @@ struct SourceRouterTests {
         #expect(router.activeBaseUrl(for: "mirrored") == "https://mirror.example")
 
         #expect(!router.setBaseUrlOverride("invalid-domain", for: "mirrored"))
-        #expect(router.setBaseUrlOverride("https://custom.example/", for: "mirrored"))
+        #expect(router.setBaseUrlOverride("https://custom.example/", for: "mirrored", confirmedHost: "custom.example"))
         #expect(router.activeBaseUrl(for: "mirrored") == "https://custom.example")
         #expect(router.getSource(id: "mirrored")?.baseUrl == "https://custom.example")
 
