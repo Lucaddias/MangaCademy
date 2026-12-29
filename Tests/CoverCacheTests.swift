@@ -8,6 +8,7 @@ struct CoverCacheTests {
 
     @Test(arguments: [false, true])
     func mangaDexCoverRecoversFromHTML(hasLegacyEntry: Bool) async throws {
+        ImageSessionStub.install()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ImageDiskStore(directory: directory)
         let url = "https://uploads.mangadex.org/covers/\(UUID().uuidString)/test.jpg.256.jpg"
@@ -35,7 +36,7 @@ struct CoverCacheTests {
     }
 }
 
-private final class CoverResponseStub: URLProtocol, @unchecked Sendable {
+final class CoverResponseStub: URLProtocol, @unchecked Sendable {
     private struct Entry {
         var responses: [Data]
         var userAgents: [String] = []
