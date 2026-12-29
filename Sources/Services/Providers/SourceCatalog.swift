@@ -238,12 +238,18 @@ public enum SourceCatalogLoader {
         try JSONDecoder().decode(SourceCatalogManifest.self, from: data)
     }
 
-    public static func loadBundled(bundle: Bundle = .main) -> SourceCatalogManifest {
-        let resourceURL = bundle.url(forResource: "sources_catalog", withExtension: "json")
-            ?? Bundle(for: BundleAnchor.self).url(forResource: "sources_catalog", withExtension: "json")
+    /// No app o JSON vai comprimido (fase "Comprimir catálogo de fontes" do projeto); o arquivo cru é aceito também.
+    static func bundledData(in bundle: Bundle) -> Data? {
+        if let url = bundle.url(forResource: "sources_catalog.json", withExtension: "lzma"),
+           let packed = try? Data(contentsOf: url),
+           let json = try? (packed as NSData).decompressed(using: .lzma) {
+            return json as Data
+        }
+        return bundle.url(forResource: "sources_catalog", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+    }
 
-        guard let url = resourceURL,
-              let data = try? Data(contentsOf: url),
+    public static func loadBundled(bundle: Bundle = .main) -> SourceCatalogManifest {
+        guard let data = bundledData(in: bundle) ?? bundledData(in: Bundle(for: BundleAnchor.self)),
               let manifest = try? load(data: data) else {
             return SourceCatalogManifest(
                 version: 1,

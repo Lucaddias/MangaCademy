@@ -241,8 +241,10 @@ final class WorkDetailViewModel {
 
     // MARK: - Biblioteca
 
-    func duplicate(in favorites: [Manga]) -> Manga? {
-        // Já existe na biblioteca com outro id (outra fonte)? Oferece unificar.
+    /// Já existe na biblioteca com outro id (outra fonte)? Oferece unificar.
+    /// Lê a biblioteca só aqui, ao adicionar; abrir o detalhe não carrega os favoritos.
+    func duplicate(context: ModelContext) -> Manga? {
+        let favorites = (try? context.fetch(FetchDescriptor<Manga>(predicate: #Predicate { $0.isFavorite == true }))) ?? []
         let keys = work.titleKeys.union(TitleKey.keys(for: [displayTitle]))
         return favorites.first { manga in
             !TitleKey.keys(for: [manga.title] + UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.title)).isDisjoint(with: keys)

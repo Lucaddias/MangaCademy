@@ -7,7 +7,6 @@ public struct MangaDetailView: View {
     @AppStorage(Preferences.Key.languageFilter) private var filterRaw: String = Preferences.Default.languageFilter.rawValue
     @Query private var libraryMatches: [Manga]
     @Query private var chapterStates: [Chapter]
-    @Query(filter: #Predicate<Manga> { $0.isFavorite == true }) private var favorites: [Manga]
     @Query(sort: \MangaCategory.order) private var categories: [MangaCategory]
 
     @State private var model: WorkDetailViewModel
@@ -1053,7 +1052,7 @@ public struct MangaDetailView: View {
             confirmRemoval = true
             return
         }
-        if localManga == nil, let match = model.duplicate(in: favorites) {
+        if localManga == nil, let match = model.duplicate(context: modelContext) {
             duplicate = match
             return
         }

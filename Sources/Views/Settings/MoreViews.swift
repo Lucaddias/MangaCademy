@@ -5,18 +5,7 @@ import WebKit
 /// Números da biblioteca e da leitura (como Mais › Estatísticas no Mihon).
 struct StatsView: View {
     @Environment(\.modelContext) private var modelContext
-    @State private var stats: Stats?
-
-    struct Stats {
-        var library = 0
-        var completed = 0
-        var started = 0
-        var chaptersRead = 0
-        var unread = 0
-        var readingTime: Double = 0
-        var downloaded = 0
-        var sources = 0
-    }
+    @State private var stats: LibraryStats?
 
     var body: some View {
         List {
@@ -41,7 +30,7 @@ struct StatsView: View {
         .navigationTitle("Estatísticas")
         .navigationBarTitleDisplayMode(.inline)
         .hidesTabBar()
-        .task { stats = compute() }
+        .task { stats = LibraryStats.load(context: modelContext) }
         .diagnosticScreen("reading_statistics")
     }
 
@@ -54,22 +43,6 @@ struct StatsView: View {
         formatter.allowedUnits = seconds >= 86_400 ? [.day, .hour] : [.hour, .minute]
         formatter.unitsStyle = .abbreviated
         return formatter.string(from: seconds) ?? "–"
-    }
-
-    private func compute() -> Stats {
-        var stats = Stats()
-        let favorites = (try? modelContext.fetch(FetchDescriptor<Manga>(predicate: #Predicate { $0.isFavorite == true }))) ?? []
-        let ids = Set(favorites.map(\.id))
-        let chapters = (try? modelContext.fetch(FetchDescriptor<Chapter>())) ?? []
-        stats.library = favorites.count
-        stats.completed = favorites.filter { $0.status == 2 }.count
-        stats.started = Set(chapters.filter { ids.contains($0.mangaId) && ($0.isRead || $0.lastPageRead > 0) }.map(\.mangaId)).count
-        stats.chaptersRead = chapters.filter(\.isRead).count
-        stats.unread = favorites.reduce(0) { $0 + $1.unreadCount }
-        stats.sources = Set(favorites.flatMap { manga in UnifiedWork.refs(fromJSON: manga.sourcesJSON).map(\.sourceId) + [manga.sourceId] }).count
-        stats.readingTime = ((try? modelContext.fetch(FetchDescriptor<HistoryEntry>())) ?? []).reduce(0) { $0 + $1.timeRead }
-        stats.downloaded = favorites.reduce(0) { $0 + DownloadStore.shared.downloadedCount(mangaId: $1.id) }
-        return stats
     }
 }
 
