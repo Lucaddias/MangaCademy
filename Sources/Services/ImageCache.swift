@@ -18,6 +18,11 @@ public final class ImageCache {
     }
     
     public func image(for urlString: String) -> UIImage? {
+        cachedImage(for: ImageDiskStore.storageKey(urlString, variant: .coverThumbnail))
+            ?? cachedImage(for: urlString)
+    }
+
+    private func cachedImage(for urlString: String) -> UIImage? {
         let key = NSString(string: urlString)
         if let memoryImage = memoryCache.object(forKey: key) {
             return memoryImage
@@ -43,13 +48,25 @@ public final class ImageCache {
         disk.clear()
     }
     
+    /// Capa para a grade, o detalhe e as listas: a miniatura do servidor quando há (`CoverURLOptimizer`).
     public func load(urlString: String, referer: String? = nil) async -> UIImage? {
-        if let cached = image(for: urlString) {
+        await load(urlString: urlString, referer: referer, variant: .coverThumbnail)
+    }
+
+    /// Capa em tamanho cheio (tela da capa, salvar em Fotos).
+    public func loadFullCover(urlString: String, referer: String? = nil) async -> UIImage? {
+        await load(urlString: urlString, referer: referer, variant: .coverFull)
+    }
+
+    private func load(urlString: String, referer: String?, variant: ImageVariant) async -> UIImage? {
+        let key = ImageDiskStore.storageKey(urlString, variant: variant)
+        let cached = variant == .coverThumbnail ? image(for: urlString) : cachedImage(for: key)
+        if let cached {
             return cached
         }
-        guard let data = await disk.fetchCover(urlString: urlString, referer: referer),
+        guard let data = await disk.fetch(urlString: urlString, referer: referer, variant: variant),
               let img = UIImage(data: data) else { return nil }
-        memoryCache.setObject(img, forKey: NSString(string: urlString), cost: data.count)
+        memoryCache.setObject(img, forKey: NSString(string: key), cost: data.count)
         return img
     }
 }
@@ -82,7 +99,8 @@ extension ImageCache {
     public func loadForDisplay(urlString: String, referer: String?, maxPixelWidth: Int, cropBorders: Bool) async -> ReaderImage? {
         let key = NSString(string: "\(urlString)#\(maxPixelWidth)#\(cropBorders)")
         if let box = Self.displayCache.object(forKey: key) { return box.value }
-        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer) else { return nil }
+        // A página que saiu da tela antes de chegar desiste do download (se ninguém mais o espera).
+        guard let data = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true) else { return nil }
         let result = await Task.detached(priority: .userInitiated) {
             Self.decode(data, maxPixelWidth: maxPixelWidth, cropBorders: cropBorders)
         }.value
@@ -93,9 +111,10 @@ extension ImageCache {
         return result
     }
 
-    /// Só baixa para o disco (pré-carregamento), sem decodificar.
+    /// Só baixa para o disco (pré-carregamento), sem decodificar. Cancelar a tarefa cancela o
+    /// download, salvo se outra tela ainda espera pela mesma imagem.
     public func prefetch(urlString: String, referer: String?) async {
-        _ = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer)
+        _ = await ImageDiskStore.shared.fetch(urlString: urlString, referer: referer, cancellable: true)
     }
 
     nonisolated static func decode(_ data: Data, maxPixelWidth: Int, cropBorders: Bool) -> ReaderImage? {

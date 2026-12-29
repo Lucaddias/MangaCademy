@@ -28,7 +28,7 @@ public final class YiiMangaSource: ThemeSource, MangaSource {
         return cards.compactMap { card in
             guard let link = card.first(".//*[\(cls("latest-right"))]//a[.//h3 or .//h4] | .//*[\(cls("item-title"))]//a"),
                   let href = link.absAttr("href"), !link.text.isEmpty else { return nil }
-            let cover = card.first(".//*[\(cls("latest-left"))]//img | .//*[\(cls("item-img"))]//img")?.imageURL
+            let cover = card.first(".//*[\(cls("latest-left"))]//img | .//*[\(cls("item-img"))]//img")?.coverImageURL
             var result = item(remoteUrl: storedPath(href), title: link.text, cover: cover)
             if let newest = card.first(".//ul/li[1]") {
                 result.latestChapterName = newest.first(".//a")?.text.nilIfEmpty
@@ -65,7 +65,7 @@ public final class YiiMangaSource: ThemeSource, MangaSource {
 
     func parseDetail(_ doc: HTMLDocument, remoteUrl: String) -> SourceMangaDetail {
         let title = doc.first("//h1[\(cls("main-info-title"))] | //*[\(cls("post-title"))]//h1 | //*[\(cls("manga-detail"))]//*[\(cls("info"))]//h1")?.text
-        let cover = doc.first("//img[\(cls("img-cover"))] | //*[\(cls("summary_image"))]//img | //*[\(cls("manga-detail"))]//*[\(cls("poster"))]//img")?.imageURL
+        let cover = doc.first("//img[\(cls("img-cover"))] | //*[\(cls("summary_image"))]//img | //*[\(cls("manga-detail"))]//*[\(cls("poster"))]//img")?.coverImageURL
 
         let headings = doc.select("//*[\(cls("main-info-list"))]//li/h5 | //*[\(cls("post-content_item"))]//*[\(cls("summary-heading"))]/h5 | //*[\(cls("info-item"))]/span[\(cls("sh"))]")
         func info(_ labels: String...) -> HTMLElement? {
