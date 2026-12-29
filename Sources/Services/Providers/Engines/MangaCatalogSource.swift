@@ -85,8 +85,8 @@ public final class MangaCatalogSource: ThemeSource, MangaSource {
             description = (info.range(of: "Description").map { String(info[$0.upperBound...]) } ?? info).trimmed.nilIfEmpty
         }
         description = description ?? doc.first("//meta[@property='og:description']")?.attr("content")?.nilIfEmpty
-        let cover = doc.first("//img[\(cls("card-img-right"))]")?.imageURL
-            ?? doc.first("//div[\(cls("flex"))]/img")?.imageURL
+        let cover = doc.first("//img[\(cls("card-img-right"))]")?.coverImageURL
+            ?? doc.first("//div[\(cls("flex"))]/img")?.coverImageURL
             ?? doc.first("//meta[@property='og:image']")?.attr("content")
         return SourceMangaDetail(remoteUrl: remoteUrl, title: title, description: description, coverUrl: cover)
     }

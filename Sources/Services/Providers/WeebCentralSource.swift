@@ -53,7 +53,7 @@ public final class WeebCentralSource: MangaSource {
                 sourceId: id,
                 remoteUrl: href.urlPath,
                 title: title,
-                coverUrl: article.first(".//img")?.imageURL,
+                coverUrl: article.first(".//img")?.coverImageURL,
                 languages: [language],
                 genres: tags
             )
@@ -97,7 +97,7 @@ public final class WeebCentralSource: MangaSource {
             description: field("Description")?.first(".//p")?.text,
             genres: genres,
             status: StatusParser.parse(links("Status").first),
-            coverUrl: doc.first("//section//picture//img|//section//img")?.imageURL,
+            coverUrl: doc.first("//section//picture//img|//section//img")?.coverImageURL,
             altTitles: altTitles
         )
     }

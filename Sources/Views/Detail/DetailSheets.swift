@@ -397,7 +397,10 @@ struct CoverSheet: View {
             }
         }
         .task {
-            if let coverUrl { image = await ImageCache.shared.load(urlString: coverUrl, referer: referer) }
+            if let coverUrl {
+                let full = await ImageCache.shared.loadFullCover(urlString: coverUrl, referer: referer)
+                if image == nil { image = full }
+            }
         }
         .onChange(of: pickerItem) { _, item in
             Task {

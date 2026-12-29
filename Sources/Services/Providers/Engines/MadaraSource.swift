@@ -98,7 +98,7 @@ public final class MadaraSource: ThemeSource, MangaSource {
             guard seen.insert(path).inserted else { return nil }
             let title = link.text
             guard !title.isEmpty else { return nil }
-            var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.imageURL)
+            var result = item(remoteUrl: path, title: title, cover: card.first(".//img")?.coverImageURL)
             if card.first(".//span[\(cls("adult"))] | .//*[\(cls("manga-title-badges"))][contains(translate(., 'ADULT', 'adult'), 'adult') or contains(., '18')]") != nil {
                 result.genres = ["18+"]
             }
@@ -157,7 +157,7 @@ public final class MadaraSource: ThemeSource, MangaSource {
             ?? doc.select("//div[\(cls("post-status"))]//div[\(cls("summary-content"))]").last?.text
         let altText = infoValue(doc, headings: ["alt", "alternativ", "nome"])
         let altTitles = altText.map { $0.split(whereSeparator: { ",;/|".contains($0) }).map { String($0).trimmed }.filter { !$0.isEmpty } } ?? []
-        let cover = doc.first("//div[\(cls("summary_image"))]//img")?.imageURL
+        let cover = doc.first("//div[\(cls("summary_image"))]//img")?.coverImageURL
             ?? doc.first("//meta[@property='og:image']")?.attr("content")
 
         // Selo "18+" do próprio tema conta como tag adulta
