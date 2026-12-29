@@ -172,6 +172,44 @@ struct CoverURLOptimizerTests {
         #expect(CoverURLOptimizer.rewrite(photon + "?resize=285,425") == nil)
     }
 
+    @Test func catalogCanDeclareTheThumbnailWhenTheSourceOffersOne() {
+        let original = "https://nxthumb.invalid/covers/capa.png"
+        let mini = "https://nxthumb.invalid/mini/c360/covers/capa.webp"
+        CoverURLOptimizer.registerThumbnail(mini, for: original)
+        #expect(CoverURLOptimizer.thumbnail(for: original) == mini)
+        #expect(CoverURLOptimizer.thumbnail(for: "https://nxthumb.invalid/covers/outra.png") == nil)
+    }
+
+    @Test func asuraUsesCloudflareResizingForCoversOnly() {
+        let base = "https://cdn.asurascans.com/asura-images/covers/damn-reincarnation.d3e33a"
+        let resized = "https://cdn.asurascans.com/cdn-cgi/image/width=360,quality=75,format=auto,anim=false"
+            + "/asura-images/covers/damn-reincarnation.d3e33a"
+        #expect(CoverURLOptimizer.rewrite(base + ".webp") == resized + ".webp")
+        #expect(CoverURLOptimizer.rewrite(base + ".gif") == resized + ".gif")
+        #expect(CoverURLOptimizer.rewrite(resized + ".webp") == nil)
+        #expect(CoverURLOptimizer.rewrite(base + ".webp?v=1") == nil)
+        #expect(CoverURLOptimizer.rewrite("https://cdn.asurascans.com/asura-images/banners/x.webp") == nil)
+        #expect(CoverURLOptimizer.rewrite("https://cdn.asurascans.com/asura-images/pages/nbr1-1.webp") == nil)
+    }
+
+    @Test func globalComixAsksForTheMediumCover() {
+        let prefix = "https://globalcomix.com/img/processed/comic-cover/49b7002f09e3756bf592b85eaaee3f9e"
+        let id = "106802_23662fea7c2ac1dfae307b2e83728e37"
+        #expect(CoverURLOptimizer.rewrite("\(prefix)/\(id)_large.webp") == "\(prefix)/\(id)_medium.webp")
+        #expect(CoverURLOptimizer.rewrite("\(prefix)/\(id)_medium.webp") == nil)
+        #expect(CoverURLOptimizer.rewrite("\(prefix)/\(id)_small.webp") == nil)
+        #expect(CoverURLOptimizer.rewrite("https://globalcomix.com/img/processed/banner/x_large.webp") == nil)
+    }
+
+    @Test func onlyGIFCoversUseTheByteStream() {
+        #expect(ImageDiskStore.shouldStreamCover(URL(string: "https://site.com/capa.gif")!))
+        #expect(ImageDiskStore.shouldStreamCover(URL(string: "https://site.com/capa.GIF")!))
+        #expect(!ImageDiskStore.shouldStreamCover(URL(string: "https://site.com/capa.png")!))
+        #expect(!ImageDiskStore.shouldStreamCover(URL(string: "https://site.com/capa.webp")!))
+        #expect(!ImageDiskStore.shouldStreamCover(URL(string:
+            "https://cdn.asurascans.com/cdn-cgi/image/width=360,quality=75,format=auto,anim=false/asura-images/covers/nbr1-a.gif")!))
+    }
+
     @Test func unknownServersAndPagesAreLeftAlone() {
         #expect(CoverURLOptimizer.rewrite("https://img.nx-toons.xyz/covers/a.webp") == nil)
         #expect(CoverURLOptimizer.rewrite("https://site.com/wp-content/uploads/capa.jpg") == nil)
@@ -239,6 +277,27 @@ struct CoverURLOptimizerTests {
         _ = await ImageCache.shared.load(urlString: original, referer: nil)
         #expect(CoverStubProtocol.count(thumb) == 1)
         #expect(CoverStubProtocol.count(original) == 1)
+    }
+
+    @Test func asuraThumbnailDownloadUsesTheResizedURL() async {
+        let original = "https://cdn.asurascans.com/asura-images/covers/nbr1-\(UUID().uuidString).webp"
+        let thumb = "https://cdn.asurascans.com/cdn-cgi/image/width=360,quality=75,format=auto,anim=false"
+            + "/asura-images/covers/" + (original as NSString).lastPathComponent
+        let big = coverArt(width: 900, height: 1350).pngData()!
+        let small = jpeg(width: 360, height: 540)
+        CoverStubProtocol.route(original, body: big)
+        CoverStubProtocol.route(thumb, body: small)
+        ImageSessionStub.install()
+        defer {
+            ImageDiskStore.shared.remove(original)
+            CoverStubProtocol.reset()
+        }
+
+        let data = await ImageDiskStore.shared.fetch(urlString: original, referer: "https://asurascans.com/", variant: .coverThumbnail)
+        #expect(data == small)
+        #expect(CoverStubProtocol.count(thumb) == 1)
+        #expect(CoverStubProtocol.count(original) == 0)
+        print("NBR1_ASURA_COVER_BYTES antes=\(big.count) depois=\(small.count)")
     }
 
     @Test func missingThumbnailFallsBackToOriginal() async {
@@ -374,6 +433,23 @@ struct CoverURLOptimizerTests {
         ImageSessionStub.install()
         defer {
             ImageDiskStore.shared.remove(url)
+        }
+        let data = await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail)
+        #expect(data == png)
+    }
+
+    @Test func gifExtensionWithNonGIFPayloadStillDownloadsCompletely() async throws {
+        let png = coverArt(width: 300, height: 450).pngData()!
+        let url = "https://nbr1-gif.invalid/\(UUID().uuidString).gif"
+        ChunkedCoverProtocol.lock.withLock {
+            ChunkedCoverProtocol.body = png
+            ChunkedCoverProtocol.delivered = 0
+            ChunkedCoverProtocol.holdAfter = nil
+        }
+        ImageSessionStub.install()
+        defer {
+            ImageDiskStore.shared.remove(url)
+            ChunkedCoverProtocol.lock.withLock { ChunkedCoverProtocol.holdAfter = nil }
         }
         let data = await ImageDiskStore.shared.fetch(urlString: url, referer: nil, variant: .coverThumbnail)
         #expect(data == png)

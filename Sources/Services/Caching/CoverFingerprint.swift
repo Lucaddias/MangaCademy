@@ -239,10 +239,18 @@ public final class ImageDiskStore: @unchecked Sendable {
         _ url: URL, referer: String?, category: NetworkCategory, stopAfterFirstFrame: Bool
     ) async -> Data? {
         let req = imageRequest(url, referer: referer)
-        if stopAfterFirstFrame { return await streamCover(req) }
+        if stopAfterFirstFrame, shouldStreamCover(url) { return await streamCover(req) }
         guard let (data, response) = try? await Self.session.data(for: req, delegate: NetworkUsageMeter.shared.delegate(for: category)) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         return data.isEmpty ? nil : data
+    }
+
+    /// O streaming quadro a quadro só vale para GIF (para no primeiro quadro de animações enormes).
+    /// Nos outros formatos, o laço byte a byte do `AsyncBytes` custa dezenas de vezes mais CPU
+    /// (um PNG de 5 MB levou ~290 ms contra ~8 ms de `data(for:)` no teste local).
+    /// Saídas do Cloudflare Image Resizing já vêm estáticas (`anim=false`) em AVIF/WebP/JPEG.
+    static func shouldStreamCover(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "gif" && !url.path.hasPrefix("/cdn-cgi/image/")
     }
 
     static func isMangaDexCover(_ url: URL) -> Bool {
