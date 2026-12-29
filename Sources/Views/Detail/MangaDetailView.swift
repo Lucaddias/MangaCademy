@@ -133,7 +133,8 @@ public struct MangaDetailView: View {
             for ref in model.blockedRefs {
                 SourceRouter.shared.resetHealth(for: ref.sourceId)
             }
-            await model.reload()
+            // Puxar para atualizar pergunta ao servidor mesmo dentro da janela do cache HTTP.
+            await HTTPClient.$cacheMode.withValue(.revalidate) { await model.reload() }
             model.syncLibrary(localManga, context: modelContext)
         }
         .fullScreenCover(item: $readingChapter) { chapter in
