@@ -417,7 +417,8 @@ enum SourceResponseNormalizer {
                     imageUrl: imgUrl,
                     width: raw.width,
                     height: raw.height,
-                    referer: raw.referer?.trimmed.nilIfEmpty ?? defaultReferer
+                    referer: raw.referer?.trimmed.nilIfEmpty ?? defaultReferer,
+                    dataSaverUrl: raw.dataSaverUrl?.trimmed.nilIfEmpty
                 )
             )
         }
@@ -440,6 +441,10 @@ enum SourceResponseNormalizer {
 private struct SourceDetailBundle: Sendable {
     let detail: SourceMangaDetail
     let chapters: [SourceChapterItem]
+}
+
+private struct ChapterListBox: Sendable {
+    let chapters: [SourceChapterItem]?
 }
 
 private struct RawSourceBox: @unchecked Sendable {
@@ -504,6 +509,15 @@ public class RoutedMangaSource: MangaSource, @unchecked Sendable {
 
     public func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
         try await router.performMetadata(definition: definition, rawSource: currentRawSource(), remoteUrl: remoteUrl)
+    }
+
+    public var supportsRecentChapterList: Bool { currentRawSource().supportsRecentChapterList }
+
+    public func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]? {
+        try await router.performChapterList(
+            definition: definition, rawSource: currentRawSource(),
+            remoteUrl: remoteUrl, languages: languages, limit: limit
+        )
     }
 
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {
@@ -573,6 +587,7 @@ public final class SourceRouter {
     @ObservationIgnored private let detailCoalescer = InFlightCoalescer<SourceDetailBundle>()
     @ObservationIgnored private let metadataCoalescer = InFlightCoalescer<SourceMangaDetail>()
     @ObservationIgnored private let pagesCoalescer = InFlightCoalescer<[SourcePageItem]>()
+    @ObservationIgnored private let chapterListCoalescer = InFlightCoalescer<ChapterListBox>()
 
     public init(
         definitions: [SourceDefinition]? = nil,
@@ -1090,6 +1105,33 @@ public final class SourceRouter {
             }
         }
         return SourceResponseNormalizer.normalizeDetail(detail, remoteUrl: remoteUrl)
+    }
+
+    fileprivate func performChapterList(
+        definition: SourceDefinition,
+        rawSource: MangaSource,
+        remoteUrl: String,
+        languages: [String],
+        limit: Int?
+    ) async throws -> [SourceChapterItem]? {
+        let fullKey = "\(definition.id)|chapters|\(remoteUrl)|\(languages.joined(separator: ","))|\(limit ?? 0)"
+        let rawBox = RawSourceBox(source: rawSource)
+        let box = try await chapterListCoalescer.run(key: fullKey) { [self] in
+            try await self.executeWithResilience(
+                definition: definition,
+                initialRawSource: rawBox.source,
+                maxRetries: self.policy.detailMaxRetries
+            ) { source in
+                ChapterListBox(chapters: try await source.fetchChapterList(remoteUrl: remoteUrl, languages: languages, limit: limit))
+            }
+        }
+        guard let chapters = box.chapters else { return nil }
+        return SourceResponseNormalizer.normalizeChapters(
+            chapters,
+            sourceId: definition.id,
+            sourceLanguage: definition.normalizedLanguage,
+            mangaRemoteUrl: remoteUrl
+        )
     }
 
     fileprivate func performPages(
