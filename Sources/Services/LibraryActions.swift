@@ -41,7 +41,8 @@ enum LibraryActions {
     /// Adiciona direto do catálogo (toque longo). A atualização seguinte traz os capítulos, ou só o
     /// total quando a fonte o informa (a lista completa vem ao abrir a obra).
     static func add(_ work: UnifiedWork, context: ModelContext, categories: [MangaCategory]) {
-        guard let ref = work.refs.first else { return }
+        // A referência do id da obra: é onde estão o progresso, o histórico e os downloads.
+        guard let ref = work.identityRef else { return }
         let manga: Manga
         let id = ref.id
         var descriptor = FetchDescriptor<Manga>(predicate: #Predicate { $0.id == id })

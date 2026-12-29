@@ -27,6 +27,9 @@ public final class CatalogFeed {
     var onLatestPage: (([SourceMangaItem]) -> Void)?
     /// Verifica dados locais antes de combinar identidades do catálogo.
     public var canMergeIdentities: (Set<String>) -> IdentityMergeDecision = { _ in .deny }
+    /// Obra do grafo do inventário para uma referência ("fonte:endereço"). Usa o grafo só se
+    /// ele já terminou de carregar (nunca espera por ele); injetável em testes.
+    var graphKey: (String) -> String? = { WorkGraph.loaded?.work(forRefId: $0)?.key }
     public private(set) var isExhausted = false
     public private(set) var inFlight = 0
     public private(set) var totalSources = 0
@@ -39,6 +42,8 @@ public final class CatalogFeed {
     public private(set) var verifyingCount = 0
     /// Obras escondidas pelo filtro de tag adulta.
     public private(set) var blockedCount = 0
+    /// Itens unidos direto pelo grafo, sem abrir a página da obra nem baixar a capa.
+    public private(set) var graphShortcuts = 0
     public private(set) var mode: Mode = .popular
     public private(set) var filter: LanguageFilter = .all
     /// Fonte única escolhida no Explorar; `nil` = todas as fontes do filtro.
@@ -185,7 +190,10 @@ public final class CatalogFeed {
         self.filter = filter
         self.sourceId = sourceId
         self.mode = mode
-        merger = WorkMerger(canMergeIdentities: canMergeIdentities)
+        // O grafo leva ~2 s para carregar fora da thread principal; começa já para as próximas
+        // páginas (e buscas) usarem a chave da obra entre fontes.
+        if injectedSources == nil { WorkGraph.preload() }
+        merger = WorkMerger(canMergeIdentities: canMergeIdentities, graphKey: graphKey)
         if !keepingResults { works = [] }
         isRefreshing = keepingResults
         preservesPopularOrder = keepingResults && mode == .popular
@@ -198,6 +206,7 @@ public final class CatalogFeed {
         respondingSources = 0
         verifyingCount = 0
         blockedCount = 0
+        graphShortcuts = 0
         pending = []
         waitingByKey = [:]
         waitingCount = 0
@@ -490,6 +499,14 @@ public final class CatalogFeed {
 
     private func ingest(_ item: SourceMangaItem, source: MangaSource) {
         guard !merger.contains(refId: item.id) else { return }
+        // O grafo do inventário já liga o item a uma obra verificada de outra fonte: a página da
+        // obra (títulos, tags) e a capa só serviriam para decidir uma fusão que já está decidida.
+        // O grafo só tem obras sem conteúdo adulto, e a obra irmã já passou pela verificação.
+        if merger.verifiedGraphSibling(for: item) != nil {
+            graphShortcuts += 1
+            merger.add(item, sourceName: source.name, coverHash: nil, adultSource: false)
+            return
+        }
         // Já verificada antes (cache de 14 dias)
         if let cached = MetadataCache.shared.entry(for: item.id) {
             var enriched = item

@@ -37,7 +37,12 @@ struct ChapterStoreTests {
         ChapterStore.records(mangaId: manga.id, context: context)
     }
 
-    @Test func localProgressAndBookmarksPreventIdentityMerge() {
+    private func preferredID(_ decision: IdentityMergeDecision) -> String?? {
+        if case .allow(let id) = decision { return .some(id) }
+        return .none
+    }
+
+    @Test func localProgressInOneIdentityKeepsThatIdentity() {
         let a = "a:/1", b = "b:/2"
         let item = chapter(1)
         let record = ChapterStore.ensureRecord(for: item, mangaId: b, context: context)
@@ -45,8 +50,37 @@ struct ChapterStoreTests {
         record.isBookmarked = true
         record.lastPageRead = 7
         try? context.save()
-        #expect(!LocalIdentitySafety.canMerge([a, b], context: context))
+        #expect(preferredID(LocalIdentitySafety.decision([a, b], context: context)) == .some(b))
         #expect(record.isRead && record.isBookmarked && record.lastPageRead == 7)
+    }
+
+    @Test func localProgressInTwoIdentitiesPreventsMerge() {
+        let first = ChapterStore.ensureRecord(for: chapter(1, source: "a"), mangaId: "a:/1", context: context)
+        first.lastPageRead = 3
+        let second = ChapterStore.ensureRecord(for: chapter(1, source: "b"), mangaId: "b:/2", context: context)
+        second.isBookmarked = true
+        try? context.save()
+        #expect(!LocalIdentitySafety.canMerge(["a:/1", "b:/2", "c:/3"], context: context))
+        #expect(LocalIdentitySafety.canMerge(["a:/1", "c:/3"], context: context))
+    }
+
+    @Test func chapterRecordWithoutStateIsNotLocalState() {
+        _ = ChapterStore.ensureRecord(for: chapter(1), mangaId: "b:/2", context: context)
+        try? context.save()
+        #expect(preferredID(LocalIdentitySafety.decision(["a:/1", "b:/2"], context: context)) == .some(nil))
+    }
+
+    @Test func savedWorkCannotHideProgressOfAnotherIdentity() {
+        let saved = libraryManga(favoriteAt: .distantPast)
+        let record = ChapterStore.ensureRecord(for: chapter(1, source: "b"), mangaId: "b:/2", context: context)
+        record.isRead = true
+        try? context.save()
+        #expect(!LocalIdentitySafety.canMerge([saved.id, "b:/2"], context: context))
+        // Progresso na própria obra salva continua permitindo receber outras fontes.
+        let own = ChapterStore.ensureRecord(for: chapter(2), mangaId: saved.id, context: context)
+        own.isRead = true
+        try? context.save()
+        #expect(preferredID(LocalIdentitySafety.decision([saved.id, "c:/3"], context: context)) == .some(saved.id))
     }
 
     @Test func savedWorkAndSourceRefsPreventIdentityMerge() {
@@ -101,23 +135,30 @@ struct ChapterStoreTests {
         #expect(!LocalIdentitySafety.canMerge([first.id, second.id], context: context))
     }
 
-    @Test func historyPreventsIdentityMerge() {
+    @Test func historyCountsAsLocalState() {
         let history = HistoryEntry(mangaId: "b:/2", chapterId: "history", mangaTitle: "Obra", chapterName: "Cap. 1", coverUrl: nil)
         context.insert(history)
+        try? context.save()
+        #expect(preferredID(LocalIdentitySafety.decision(["a:/1", "b:/2"], context: context)) == .some("b:/2"))
+        context.insert(HistoryEntry(mangaId: "a:/1", chapterId: "history-a", mangaTitle: "Obra", chapterName: "Cap. 1", coverUrl: nil))
         try? context.save()
         #expect(!LocalIdentitySafety.canMerge(["a:/1", "b:/2"], context: context))
     }
 
-    @Test func downloadedFilesPreventIdentityMerge() throws {
+    @Test func downloadedFilesCountAsLocalState() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let downloads = DownloadStore(root: dir)
         let item = chapter(1)
         try FileManager.default.createDirectory(at: downloads.chapterDirectory(for: item, mangaId: "b:/2"), withIntermediateDirectories: true)
         try downloads.finish(chapter: item, mangaId: "b:/2", files: ["001.jpg"])
-        #expect(!LocalIdentitySafety.canMerge(["a:/1", "b:/2"], context: context, downloads: downloads))
+        #expect(preferredID(LocalIdentitySafety.decision(["a:/1", "b:/2"], context: context, downloads: downloads)) == .some("b:/2"))
         #expect(downloads.isDownloaded(item, mangaId: "b:/2"))
         #expect(LocalIdentitySafety.canMerge(["a:/1", "c:/3"], context: context, downloads: downloads))
+        let other = chapter(1, source: "a")
+        try FileManager.default.createDirectory(at: downloads.chapterDirectory(for: other, mangaId: "a:/1"), withIntermediateDirectories: true)
+        try downloads.finish(chapter: other, mangaId: "a:/1", files: ["001.jpg"])
+        #expect(!LocalIdentitySafety.canMerge(["a:/1", "b:/2"], context: context, downloads: downloads))
     }
 
     @Test func firstSyncIsNotNews() {

@@ -167,6 +167,34 @@ private final class CachedResultSource: MangaSource, @unchecked Sendable {
     func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] { [] }
 }
 
+/// Fonte que conta quantas vezes a página da obra foi aberta pela verificação da busca.
+private final class CountingDetailSource: MangaSource, @unchecked Sendable {
+    let item: SourceMangaItem
+    let delay: UInt64
+    private let lock = NSLock()
+    private var count = 0
+    var detailCalls: Int { lock.lock(); defer { lock.unlock() }; return count }
+    var id: String { item.sourceId }
+    var name: String { item.sourceId }
+    let language = "all"
+    let baseUrl = ""
+    init(item: SourceMangaItem, delay: UInt64 = 0) { self.item = item; self.delay = delay }
+    func fetchPopular(page: Int) async throws -> SourceMangaPage { .empty }
+    func fetchLatest(page: Int) async throws -> SourceMangaPage { .empty }
+    func search(query: String, page: Int) async throws -> SourceMangaPage {
+        if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+        return SourceMangaPage(items: page == 1 ? [item] : [], hasNextPage: false)
+    }
+    func fetchDetails(remoteUrl: String) async throws -> (SourceMangaDetail, [SourceChapterItem]) {
+        lock.lock(); count += 1; lock.unlock()
+        return (SourceMangaDetail(remoteUrl: remoteUrl, title: item.title, genres: ["Action"]), [])
+    }
+    func fetchMetadata(remoteUrl: String) async throws -> SourceMangaDetail {
+        try await fetchDetails(remoteUrl: remoteUrl).0
+    }
+    func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] { [] }
+}
+
 @MainActor
 struct SearchMergeIntegrationTests {
     @Test func detailSearchProtectsTwoSavedIdentities() async throws {
@@ -233,6 +261,69 @@ struct SearchMergeIntegrationTests {
         #expect(feed.works.count == 1)
         #expect(feed.works.first?.refs.count == 3)
         #expect(feed.works.first?.id == originalId)
+    }
+
+    /// Print do usuário: "Overgeared" de várias fontes com a guarda recusando o primeiro grupo.
+    @Test func searchShowsAtMostTwoCardsWhenGuardDeniesFirstGroup() async throws {
+        let prefix = UUID().uuidString
+        let languages = ["pt-BR", "en", "en", "id", "ar", "ar", "ar", "ar"]
+        let items = languages.enumerated().map { index, language in
+            SourceMangaItem(sourceId: "\(prefix)-\(index)", remoteUrl: "/og", title: "Overgeared", coverUrl: nil,
+                            languages: [language], hasFullMetadata: true)
+        }
+        let protected = items[0].id
+        let feed = CatalogFeed(testSources: items.map { CachedResultSource(item: $0) })
+        feed.canMergeIdentities = { identities in
+            identities.contains(protected) && identities.count > 1 ? .deny : .allow(preferredID: nil)
+        }
+        feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.isExhausted && !feed.isLoading && feed.works.map(\.refs.count).reduce(0, +) == items.count { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 2)
+        #expect(feed.works.map(\.refs.count).reduce(0, +) == items.count)
+    }
+
+    /// Item que o grafo liga a uma obra já verificada entra sem abrir a página da obra.
+    @Test func graphSiblingSkipsDetailFetchInSearch() async throws {
+        let prefix = UUID().uuidString
+        let english = SourceMangaItem(sourceId: "\(prefix)-en", remoteUrl: "/og", title: "Overgeared", coverUrl: nil, languages: ["en"])
+        let arabic = SourceMangaItem(sourceId: "\(prefix)-ar", remoteUrl: "/og-ar", title: "Overgeared AR", coverUrl: nil, languages: ["ar"])
+        let first = CountingDetailSource(item: english)
+        let second = CountingDetailSource(item: arabic, delay: 400_000_000)
+        let feed = CatalogFeed(testSources: [first, second])
+        feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
+        let graph = [english.id: "gw:7", arabic.id: "gw:7"]
+        feed.graphKey = { graph[$0] }
+        feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.isExhausted && !feed.isLoading && feed.works.first?.refs.count == 2 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 1)
+        #expect(first.detailCalls == 1)
+        #expect(second.detailCalls == 0)
+        #expect(feed.graphShortcuts == 1)
+    }
+
+    @Test func searchMergesDifferentTitlesThroughGraphKey() async throws {
+        let prefix = UUID().uuidString
+        let english = SourceMangaItem(sourceId: "\(prefix)-en", remoteUrl: "/og", title: "Overgeared", coverUrl: nil,
+                                      languages: ["en"], hasFullMetadata: true)
+        let portuguese = SourceMangaItem(sourceId: "\(prefix)-pt", remoteUrl: "/greed", title: "As Aventuras de Greed", coverUrl: nil,
+                                         languages: ["pt-BR"], hasFullMetadata: true)
+        let feed = CatalogFeed(testSources: [CachedResultSource(item: english), CachedResultSource(item: portuguese)])
+        feed.canMergeIdentities = { _ in .allow(preferredID: nil) }
+        let graph = [english.id: "gw:42", portuguese.id: "gw:42"]
+        feed.graphKey = { graph[$0] }
+        feed.reset(filter: .all, mode: .search("Overgeared"))
+        for _ in 0..<300 {
+            if feed.isExhausted && !feed.isLoading && feed.works.first?.refs.count == 2 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(feed.works.count == 1)
+        #expect(Set(feed.works.first?.languages ?? []) == ["en", "pt-BR"])
     }
 
     @Test func catalogFeedFiltersOutAdultWorksUnconditionally() async throws {

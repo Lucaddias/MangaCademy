@@ -265,7 +265,8 @@ final class WorkDetailViewModel {
             existing.favoriteAt = Date()
             existing.sourcesJSON = work.refsJSON
         } else {
-            guard let ref = work.refs.first else { return nil }
+            // A referência do id da obra: é onde estão o progresso, o histórico e os downloads.
+            guard let ref = work.identityRef else { return nil }
             let newManga = Manga(
                 sourceId: ref.sourceId,
                 remoteUrl: ref.remoteUrl,
