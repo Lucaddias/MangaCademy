@@ -12,6 +12,12 @@ enum LibraryRecentUpdates {
             if chapter == nil && date == nil { return nil }
         }
 
+        init?(_ summary: SourceChapterSummary) {
+            chapter = summary.latestChapterName?.trimmed.nilIfEmpty
+            date = summary.latestChapterDate
+            if chapter == nil && date == nil { return nil }
+        }
+
         func matches(_ chapters: [SourceChapterItem]) -> Bool {
             let number = chapter.map(ChapterNumberParser.parse) ?? -1
             if number >= 0, chapters.contains(where: { $0.chapterNumber == number }) { return true }

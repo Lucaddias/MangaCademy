@@ -23,6 +23,7 @@ public struct LibraryView: View {
     @State private var confirmRemove = false
     @State private var readerOpening: OperationalDiagnostics.Operation?
     @State private var readingTarget: LibraryReadingTarget?
+    @State private var isPreparingReader = false
 
     private var filter: LanguageFilter { LanguageFilter(rawValue: filterRaw) ?? .portuguese }
 
@@ -52,10 +53,16 @@ public struct LibraryView: View {
     }
 
     private func openReader(for manga: Manga) {
+        guard !isPreparingReader else { return }
+        isPreparingReader = true
         let operation = OperationalDiagnostics.shared.begin("open_reader_to_first_page", screen: "library")
-        readingTarget = model.readingTarget(for: manga, context: modelContext)
-        if readingTarget == nil { OperationalDiagnostics.shared.end(operation, .unavailable) }
-        else { readerOpening = operation }
+        Task {
+            defer { isPreparingReader = false }
+            let target = await model.loadReadingTarget(for: manga, context: modelContext)
+            if target == nil { OperationalDiagnostics.shared.end(operation, .unavailable) }
+            else { readerOpening = operation }
+            readingTarget = target
+        }
     }
 
     // MARK: - Corpo
@@ -92,6 +99,14 @@ public struct LibraryView: View {
                 if DownloadSettings.shared.deleteOnRemoveFromLibrary {
                     Text("Os downloads dessas obras também serão apagados.")
                 }
+            }
+            .alert(
+                "Capítulos não carregados",
+                isPresented: Binding(get: { !model.missingListTitles.isEmpty }, set: { if !$0 { model.missingListTitles = [] } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Não foi possível baixar a lista de capítulos de \(model.missingListTitles.formatted(.list(type: .and))). Verifique a conexão e tente de novo.")
             }
             .fullScreenCover(item: $readingTarget) { target in
                 ReaderView(mangaId: target.mangaId, mangaTitle: target.title, chapters: target.chapters, initialChapterIndex: target.index, coverUrl: target.coverUrl)
@@ -451,7 +466,8 @@ public struct LibraryView: View {
     }
 
     private func markSelected(read: Bool) {
-        model.markRead(read, mangas: selectedMangas, context: modelContext)
+        let mangas = selectedMangas
+        Task { await model.markRead(read, mangas: mangas, context: modelContext) }
         endSelection()
     }
 
@@ -461,7 +477,8 @@ public struct LibraryView: View {
     }
 
     private func downloadSelected() {
-        model.downloadUnread(in: selectedMangas, context: modelContext)
+        let mangas = selectedMangas
+        Task { await model.downloadUnread(in: mangas, context: modelContext) }
         endSelection()
     }
 }

@@ -447,6 +447,10 @@ private struct ChapterListBox: Sendable {
     let chapters: [SourceChapterItem]?
 }
 
+private struct ChapterSummaryBox: Sendable {
+    let summary: SourceChapterSummary?
+}
+
 private struct RawSourceBox: @unchecked Sendable {
     let source: MangaSource
 }
@@ -520,6 +524,12 @@ public class RoutedMangaSource: MangaSource, @unchecked Sendable {
         )
     }
 
+    public var supportsChapterSummary: Bool { currentRawSource().supportsChapterSummary }
+
+    public func fetchChapterSummary(remoteUrl: String) async throws -> SourceChapterSummary? {
+        try await router.performChapterSummary(definition: definition, rawSource: currentRawSource(), remoteUrl: remoteUrl)
+    }
+
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {
         try await router.performPages(
             definition: definition,
@@ -588,6 +598,7 @@ public final class SourceRouter {
     @ObservationIgnored private let metadataCoalescer = InFlightCoalescer<SourceMangaDetail>()
     @ObservationIgnored private let pagesCoalescer = InFlightCoalescer<[SourcePageItem]>()
     @ObservationIgnored private let chapterListCoalescer = InFlightCoalescer<ChapterListBox>()
+    @ObservationIgnored private let chapterSummaryCoalescer = InFlightCoalescer<ChapterSummaryBox>()
 
     public init(
         definitions: [SourceDefinition]? = nil,
@@ -1132,6 +1143,23 @@ public final class SourceRouter {
             sourceLanguage: definition.normalizedLanguage,
             mangaRemoteUrl: remoteUrl
         )
+    }
+
+    fileprivate func performChapterSummary(
+        definition: SourceDefinition,
+        rawSource: MangaSource,
+        remoteUrl: String
+    ) async throws -> SourceChapterSummary? {
+        let rawBox = RawSourceBox(source: rawSource)
+        return try await chapterSummaryCoalescer.run(key: "\(definition.id)|summary|\(remoteUrl)") { [self] in
+            try await self.executeWithResilience(
+                definition: definition,
+                initialRawSource: rawBox.source,
+                maxRetries: self.policy.detailMaxRetries
+            ) { source in
+                ChapterSummaryBox(summary: try await source.fetchChapterSummary(remoteUrl: remoteUrl))
+            }
+        }.summary
     }
 
     fileprivate func performPages(

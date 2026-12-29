@@ -212,6 +212,24 @@ enum ChapterStore {
         return newIds
     }
 
+    // MARK: - Lista completa adiada
+
+    /// A lista completa ainda não foi baixada: `chapterCount` é o total declarado pela fonte e
+    /// nenhum registro veio de uma sincronização (pode haver progresso de leitura avulso).
+    nonisolated static func isListPending(_ manga: Manga, records: [Chapter]) -> Bool {
+        manga.chapterCount > records.count && !records.contains { $0.dateFetch != nil }
+    }
+
+    /// Guarda o total de uma obra sem lista salva. Não cria capítulos: uma lista incompleta no banco
+    /// esconderia os que faltam. Não mexe em obra que já tem algum registro.
+    nonisolated static func markListPending(_ summary: SourceChapterSummary, manga: Manga, context: ModelContext) throws {
+        let mangaId = manga.id
+        guard try context.fetchCount(FetchDescriptor<Chapter>(predicate: #Predicate { $0.mangaId == mangaId })) == 0 else { return }
+        if manga.chapterCount != summary.chapterCount { manga.chapterCount = summary.chapterCount }
+        if manga.unreadCount != summary.chapterCount { manga.unreadCount = summary.chapterCount }
+        if manga.latestUploadAt != summary.newestUpload { manga.latestUploadAt = summary.newestUpload }
+    }
+
     /// Insere capítulos de uma lista recente ao redor dos capítulos já salvos.
     /// Mantém a ordem relativa das entradas antigas, inclusive as que não vieram na lista.
     nonisolated static func alignPartialOrder(_ items: [SourceChapterItem], existing: [Chapter]) -> [SourceChapterItem] {
@@ -265,6 +283,7 @@ enum ChapterStore {
 
     /// Números usados para ordenar a biblioteca e prever o próximo capítulo.
     nonisolated static func refreshStats(manga: Manga, records: [Chapter], now: Date = Date()) {
+        guard !isListPending(manga, records: records) else { return }
         let language = manga.preferredLanguage ?? mostCommonLanguage(records)
         let inLanguage = records.filter { ($0.language ?? "all") == (language ?? "all") }
         let count = Set(inLanguage.map(progressKey)).count
@@ -366,7 +385,9 @@ enum ChapterStore {
     }
 
     nonisolated static func refreshUnreadCount(manga: Manga, records: [Chapter]) {
-        let count = unreadCount(records, language: manga.preferredLanguage)
+        let count = isListPending(manga, records: records)
+            ? max(0, manga.chapterCount - Set(records.filter(\.isRead).map(progressKey)).count)
+            : unreadCount(records, language: manga.preferredLanguage)
         if manga.unreadCount != count { manga.unreadCount = count }
     }
 

@@ -164,13 +164,7 @@ public final class NexusToonsSource: MangaSource {
     public var supportsRecentChapterList: Bool { true }
 
     public func fetchChapterList(remoteUrl: String, languages: [String], limit: Int?) async throws -> [SourceChapterItem]? {
-        guard limit != nil else { return nil }
-        let query = remoteUrl.replacingOccurrences(of: "-", with: " ")
-        guard let json = try await http.json(
-            "\(baseUrl)/api/mangas?search=\(HTTPClient.queryEncode(query))&page=1&limit=3", headers: headers
-        ) as? [String: Any],
-            let item = json.array("data").first(where: { $0.string("slug") == remoteUrl }),
-            !ContentFilter.isAdult(genres: Self.genres(item)) else { return nil }
+        guard limit != nil, let item = try await listing(remoteUrl: remoteUrl) else { return nil }
         // Mais novo primeiro, como nos detalhes.
         let latest = item.array("chapters").sorted {
             ($0.string("createdAt") ?? "", Double($0.string("number") ?? "") ?? -1)
@@ -178,6 +172,33 @@ public final class NexusToonsSource: MangaSource {
         }
         let chapters = latest.enumerated().compactMap { chapter($1, index: $0, remoteUrl: remoteUrl) }
         return chapters.isEmpty ? nil : chapters
+    }
+
+    /// A mesma listagem diz quantos capítulos a obra tem (`chapterCount`), mesmo trazendo só os últimos.
+    public var supportsChapterSummary: Bool { true }
+
+    public func fetchChapterSummary(remoteUrl: String) async throws -> SourceChapterSummary? {
+        guard let item = try await listing(remoteUrl: remoteUrl),
+              let count = item.int("chapterCount"), count > 0 else { return nil }
+        let uploads = item.array("chapters").compactMap { $0.string("createdAt").flatMap(DateParsing.iso) }
+        // Nome e data iguais aos de `fetchLatest`, para o sinal de "Recentes" ser comparável.
+        return SourceChapterSummary(
+            chapterCount: count,
+            latestChapterName: Self.latestChapterName(item),
+            latestChapterDate: item.string("lastChapterAt").flatMap(DateParsing.iso),
+            newestUpload: uploads.max()
+        )
+    }
+
+    /// Item da obra na busca (~2 KB), ou nil se a busca não a achar ou ela for adulta.
+    private func listing(remoteUrl: String) async throws -> [String: Any]? {
+        let query = remoteUrl.replacingOccurrences(of: "-", with: " ")
+        guard let json = try await http.json(
+            "\(baseUrl)/api/mangas?search=\(HTTPClient.queryEncode(query))&page=1&limit=3", headers: headers
+        ) as? [String: Any],
+            let item = json.array("data").first(where: { $0.string("slug") == remoteUrl }),
+            !ContentFilter.isAdult(genres: Self.genres(item)) else { return nil }
+        return item
     }
 
     public func fetchPages(chapterRemoteUrl: String, mangaRemoteUrl: String) async throws -> [SourcePageItem] {

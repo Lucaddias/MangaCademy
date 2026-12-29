@@ -6,6 +6,8 @@ import SwiftData
 final class LibraryViewModel {
     let settings = LibrarySettings.shared
     private var downloadCounts: [String: Int] = [:]
+    /// Obras cuja lista de capítulos não pôde ser baixada para a última ação.
+    var missingListTitles: [String] = []
 
     /// Abas: "Padrão" (se tiver obras ou não houver categorias) e as categorias criadas.
     func tabs(categories: [MangaCategory], favorites: [Manga]) -> [(id: String, name: String)] {
@@ -70,7 +72,23 @@ final class LibraryViewModel {
             .compactMap { byId[$0.id] }
     }
 
-    func markRead(_ read: Bool, mangas: [Manga], context: ModelContext) {
+    /// Garante a lista completa antes de usar a salva. Sem rede nem espera quando ela já existe.
+    /// Guarda em `missingListTitles` as obras que não puderam ser carregadas.
+    private func loadMissingLists(_ mangas: [Manga], context: ModelContext) async {
+        let failed = await LibraryUpdater.loadMissingChapterLists(mangas, context: context)
+        missingListTitles = mangas.filter { failed.contains($0.id) }.map(\.title)
+    }
+
+    /// Como `readingTarget(for:context:)`, baixando antes a lista adiada.
+    func loadReadingTarget(for manga: Manga, context: ModelContext) async -> LibraryReadingTarget? {
+        if let target = readingTarget(for: manga, context: context) { return target }
+        await loadMissingLists([manga], context: context)
+        return readingTarget(for: manga, context: context)
+    }
+
+    func markRead(_ read: Bool, mangas: [Manga], context: ModelContext) async {
+        // Sem lista, tudo já conta como não lido.
+        if read { await loadMissingLists(mangas, context: context) }
         for manga in mangas {
             ChapterStore.setAllRead(read, mangaId: manga.id, context: context)
         }
@@ -89,7 +107,8 @@ final class LibraryViewModel {
     }
 
     /// Põe na fila os capítulos não lidos das obras selecionadas.
-    func downloadUnread(in mangas: [Manga], context: ModelContext) {
+    func downloadUnread(in mangas: [Manga], context: ModelContext) async {
+        await loadMissingLists(mangas, context: context)
         for manga in mangas {
             let list = ChapterStore.savedChapterList(for: manga, context: context)
             let progress = ChapterProgress(records: ChapterStore.records(mangaId: manga.id, context: context), mangaId: manga.id)
